@@ -4,6 +4,8 @@ import { Teacher } from '../models/Teacher.js';
 import { SystemConfig } from '../models/SystemConfig.js';
 import { Quiz } from '../models/Quiz.js';
 import { GameSessionModel } from '../models/GameSession.js';
+import { alixLoadBalancer, LoadBalancerStrategy, normalizeModelSlug } from '../services/loadBalancer.js';
+import { resolvePlatformAiGatewayConfig } from '../services/aiConfigHelper.js';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'alix-edtech-secret-jwt-key-2026';
@@ -52,11 +54,11 @@ router.get('/config', async (req: Request, res: Response) => {
     if (!admin) return;
 
     const keyConfig = await SystemConfig.findOne({ key: 'openrouter_api_key' });
-    const primaryModelConfig = await SystemConfig.findOne({ key: 'ai_primary_model' });
-    const fallbackModelConfig = await SystemConfig.findOne({ key: 'ai_fallback_model' });
+    const poolConfig = await SystemConfig.findOne({ key: 'openrouter_api_keys_pool' });
+    const gatewayCfg = await resolvePlatformAiGatewayConfig();
 
-    const envConfigured = Boolean(process.env.OPENROUTER_API_KEY || process.env.AI_API_KEY);
-    const dbConfigured = Boolean(keyConfig && keyConfig.value);
+    const envConfigured = Boolean(process.env.OPENROUTER_API_KEY || process.env.OPENROUTER_API_KEYS || process.env.AI_API_KEY);
+    const dbConfigured = Boolean((keyConfig && keyConfig.value) || (poolConfig && poolConfig.value));
 
     return res.json({
       success: true,
@@ -64,11 +66,18 @@ router.get('/config', async (req: Request, res: Response) => {
         isConfigured: dbConfigured || envConfigured,
         source: dbConfigured ? 'database' : envConfigured ? 'environment' : 'unconfigured',
         maskedKey: keyConfig?.maskedValue || (envConfigured ? maskSecretKey(process.env.OPENROUTER_API_KEY || '') : ''),
+        poolKeyCount: gatewayCfg.keys.length,
+        maskedPoolKeys: gatewayCfg.keys.map((k) => ({
+          maskedKey: maskSecretKey(k.key),
+          source: k.source,
+        })),
+        lbStrategy: gatewayCfg.lbStrategy,
+        maxConcurrentAi: gatewayCfg.maxConcurrentAi,
         status: keyConfig?.status || (envConfigured ? 'active' : 'untested'),
         lastTestedAt: keyConfig?.lastTestedAt || null,
         testDetails: keyConfig?.testDetails || null,
-        primaryModel: primaryModelConfig?.value || 'x-ai/grok-2-vision-1212',
-        fallbackModel: fallbackModelConfig?.value || 'google/gemini-2.0-flash-exp:free',
+        primaryModel: gatewayCfg.primaryModel,
+        fallbackModel: gatewayCfg.fallbackModel,
         updatedBy: keyConfig?.updatedBy || 'Platform Admin',
         updatedAt: keyConfig?.updatedAt || null,
       },
@@ -87,7 +96,7 @@ router.post('/config', async (req: Request, res: Response) => {
     const admin = await requireAdminUser(req, res);
     if (!admin) return;
 
-    const { openrouterKey, primaryModel, fallbackModel } = req.body;
+    const { openrouterKey, apiKeysPool, primaryModel, fallbackModel, lbStrategy, maxConcurrentAi } = req.body;
     const editorName = `${admin.name} (${admin.email})`;
 
     // 1. Update OpenRouter API Key if provided
@@ -110,15 +119,34 @@ router.post('/config', async (req: Request, res: Response) => {
       }
     }
 
+    // 1b. Update Multi-Key Load Balancer Pool if provided
+    if (typeof apiKeysPool === 'string') {
+      const parsedPool = alixLoadBalancer.parseKeyPool(apiKeysPool);
+      if (parsedPool.length > 0 || apiKeysPool.trim() === '') {
+        await SystemConfig.findOneAndUpdate(
+          { key: 'openrouter_api_keys_pool' },
+          {
+            key: 'openrouter_api_keys_pool',
+            value: parsedPool.join('\n'),
+            maskedValue: `${parsedPool.length} pooled key(s)`,
+            category: 'ai',
+            description: 'Load-balanced OpenRouter API Key Pool',
+            updatedBy: editorName,
+          },
+          { upsert: true, new: true }
+        );
+      }
+    }
+
     // 2. Update Primary Model if provided
     if (primaryModel && typeof primaryModel === 'string') {
       await SystemConfig.findOneAndUpdate(
         { key: 'ai_primary_model' },
         {
           key: 'ai_primary_model',
-          value: primaryModel.trim(),
+          value: normalizeModelSlug(primaryModel.trim()),
           category: 'ai',
-          description: 'Primary AI model attempted first (e.g. x-ai/grok-2-vision-1212)',
+          description: 'Primary AI model attempted first',
           updatedBy: editorName,
         },
         { upsert: true, new: true }
@@ -131,13 +159,44 @@ router.post('/config', async (req: Request, res: Response) => {
         { key: 'ai_fallback_model' },
         {
           key: 'ai_fallback_model',
-          value: fallbackModel.trim(),
+          value: normalizeModelSlug(fallbackModel.trim()),
           category: 'ai',
-          description: 'Fallback AI model if primary fails (e.g. google/gemini-2.0-flash-exp:free)',
+          description: 'Fallback AI model if primary fails',
           updatedBy: editorName,
         },
         { upsert: true, new: true }
       );
+    }
+
+    // 4. Update Load Balancer Strategy & Max Concurrency if provided
+    if (lbStrategy && typeof lbStrategy === 'string') {
+      await SystemConfig.findOneAndUpdate(
+        { key: 'ai_lb_strategy' },
+        {
+          key: 'ai_lb_strategy',
+          value: lbStrategy.trim(),
+          category: 'system',
+          description: 'ALIX AI Gateway Load Balancing Strategy',
+          updatedBy: editorName,
+        },
+        { upsert: true, new: true }
+      );
+      alixLoadBalancer.setConfig({ strategy: lbStrategy.trim() as LoadBalancerStrategy });
+    }
+
+    if (typeof maxConcurrentAi === 'number' && maxConcurrentAi >= 1 && maxConcurrentAi <= 50) {
+      await SystemConfig.findOneAndUpdate(
+        { key: 'ai_lb_max_concurrency' },
+        {
+          key: 'ai_lb_max_concurrency',
+          value: String(Math.floor(maxConcurrentAi)),
+          category: 'system',
+          description: 'Max concurrent AI synthesis jobs per node',
+          updatedBy: editorName,
+        },
+        { upsert: true, new: true }
+      );
+      alixLoadBalancer.setConfig({ maxConcurrentAi: Math.floor(maxConcurrentAi) });
     }
 
     return res.json({
@@ -371,6 +430,128 @@ router.post('/teachers/bulk-ai', async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('[Admin Bulk AI Error]:', err);
     return res.status(500).json({ error: 'Failed to bulk update AI permissions.' });
+  }
+});
+
+// ─── GET /api/admin/load-balancer ─────────────────────────────────────────────
+// Live telemetry for ALIX Load Balancer (node health, key pool, circuit breakers)
+
+router.get('/load-balancer', async (req: Request, res: Response) => {
+  try {
+    const admin = await requireAdminUser(req, res);
+    if (!admin) return;
+
+    const gatewayCfg = await resolvePlatformAiGatewayConfig();
+    const telemetry = alixLoadBalancer.getTelemetry(gatewayCfg.keys);
+
+    return res.json({
+      success: true,
+      telemetry,
+      activeConfig: {
+        primaryModel: gatewayCfg.primaryModel,
+        fallbackModel: gatewayCfg.fallbackModel,
+        strategy: gatewayCfg.lbStrategy,
+        maxConcurrentAi: gatewayCfg.maxConcurrentAi,
+        pooledKeysCount: gatewayCfg.keys.length,
+      },
+    });
+  } catch (err: any) {
+    console.error('[Admin Load Balancer Telemetry Error]:', err);
+    return res.status(500).json({ error: 'Failed to retrieve load balancer telemetry.' });
+  }
+});
+
+// ─── POST /api/admin/load-balancer/config ─────────────────────────────────────
+// Update Load Balancer strategy, concurrency limit, or key pool
+
+router.post('/load-balancer/config', async (req: Request, res: Response) => {
+  try {
+    const admin = await requireAdminUser(req, res);
+    if (!admin) return;
+
+    const { strategy, maxConcurrentAi, apiKeysPool } = req.body;
+    const editorName = `${admin.name} (${admin.email})`;
+
+    if (strategy && typeof strategy === 'string') {
+      await SystemConfig.findOneAndUpdate(
+        { key: 'ai_lb_strategy' },
+        {
+          key: 'ai_lb_strategy',
+          value: strategy.trim(),
+          category: 'system',
+          description: 'ALIX AI Gateway Load Balancing Strategy',
+          updatedBy: editorName,
+        },
+        { upsert: true, new: true }
+      );
+      alixLoadBalancer.setConfig({ strategy: strategy.trim() as LoadBalancerStrategy });
+    }
+
+    if (typeof maxConcurrentAi === 'number' && maxConcurrentAi >= 1 && maxConcurrentAi <= 50) {
+      await SystemConfig.findOneAndUpdate(
+        { key: 'ai_lb_max_concurrency' },
+        {
+          key: 'ai_lb_max_concurrency',
+          value: String(Math.floor(maxConcurrentAi)),
+          category: 'system',
+          description: 'Max concurrent AI synthesis jobs per node',
+          updatedBy: editorName,
+        },
+        { upsert: true, new: true }
+      );
+      alixLoadBalancer.setConfig({ maxConcurrentAi: Math.floor(maxConcurrentAi) });
+    }
+
+    if (typeof apiKeysPool === 'string') {
+      const parsedPool = alixLoadBalancer.parseKeyPool(apiKeysPool);
+      await SystemConfig.findOneAndUpdate(
+        { key: 'openrouter_api_keys_pool' },
+        {
+          key: 'openrouter_api_keys_pool',
+          value: parsedPool.join('\n'),
+          maskedValue: `${parsedPool.length} pooled key(s)`,
+          category: 'ai',
+          description: 'Load-balanced OpenRouter API Key Pool',
+          updatedBy: editorName,
+        },
+        { upsert: true, new: true }
+      );
+    }
+
+    const gatewayCfg = await resolvePlatformAiGatewayConfig();
+    return res.json({
+      success: true,
+      message: 'Load Balancer configuration applied instantaneously.',
+      telemetry: alixLoadBalancer.getTelemetry(gatewayCfg.keys),
+    });
+  } catch (err: any) {
+    console.error('[Admin Load Balancer Config Error]:', err);
+    return res.status(500).json({ error: 'Failed to update load balancer configuration.' });
+  }
+});
+
+// ─── POST /api/admin/load-balancer/reset ──────────────────────────────────────
+// Reset circuit breakers and optionally flush response cache
+
+router.post('/load-balancer/reset', async (req: Request, res: Response) => {
+  try {
+    const admin = await requireAdminUser(req, res);
+    if (!admin) return;
+
+    const flushCache = Boolean(req.body?.flushCache);
+    alixLoadBalancer.resetCircuits(flushCache);
+
+    const gatewayCfg = await resolvePlatformAiGatewayConfig();
+    return res.json({
+      success: true,
+      message: flushCache
+        ? 'All circuit breakers reset and AI response cache flushed.'
+        : 'All circuit breakers reset to HEALTHY state.',
+      telemetry: alixLoadBalancer.getTelemetry(gatewayCfg.keys),
+    });
+  } catch (err: any) {
+    console.error('[Admin Load Balancer Reset Error]:', err);
+    return res.status(500).json({ error: 'Failed to reset load balancer.' });
   }
 });
 

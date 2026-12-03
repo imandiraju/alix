@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { REALTIME_URL } from '../../services/socket';
+import { REALTIME_URL, loadBalancedFetch } from '../../services/socket';
 import { useAuth } from '../../context/AuthContext';
 import {
   Sparkles,
@@ -45,6 +45,14 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
   // Material upload form
   const [materialText, setMaterialText] = useState('');
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+  const [isExtractingDoc, setIsExtractingDoc] = useState(false);
+  const [extractMeta, setExtractMeta] = useState<{
+    fileType: string;
+    pageCount: number;
+    wordCount: number;
+    detectedContentType: string;
+    warnings: string[];
+  } | null>(null);
 
   // Generation execution states
   const [isGenerating, setIsGenerating] = useState(false);
@@ -52,6 +60,7 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [generatedQuiz, setGeneratedQuiz] = useState<any | null>(null);
   const [modelUsed, setModelUsed] = useState<string | null>(null);
+  const [lbTelemetry, setLbTelemetry] = useState<any | null>(null);
 
   const { user, updateUser } = useAuth();
   const [liveAiLicensed, setLiveAiLicensed] = useState<boolean | null>(null);
@@ -105,23 +114,90 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setErrorMessage(null);
+    setExtractMeta(null);
     setUploadedFileName(file.name);
+
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+    const binaryDocs = ['pdf', 'docx', 'pptx', 'xlsx', 'xls'];
+
+    if (binaryDocs.includes(ext)) {
+      if (file.size > 14 * 1024 * 1024) {
+        setErrorMessage('Document exceeds 14MB limit. Please upload a smaller file or split it.');
+        return;
+      }
+
+      setIsExtractingDoc(true);
+      try {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Failed to read file from disk.'));
+          reader.readAsDataURL(file);
+        });
+
+        const token = localStorage.getItem('alix_auth_token') || '';
+        const res = await loadBalancedFetch('/api/ai/extract-document', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            fileName: file.name,
+            base64Content: dataUrl,
+          }),
+        });
+
+        const data = await res.json();
+        if (res.ok && data.success) {
+          setMaterialText(data.text || '');
+          setExtractMeta({
+            fileType: data.fileType || ext.toUpperCase(),
+            pageCount: data.pageCount || 1,
+            wordCount: data.wordCount || 0,
+            detectedContentType: data.detectedContentType || 'lecture_notes',
+            warnings: Array.isArray(data.warnings) ? data.warnings : [],
+          });
+        } else {
+          setErrorMessage(data.error || `Failed to extract text from .${ext} file.`);
+        }
+      } catch (err: any) {
+        setErrorMessage(err?.message || 'Document extraction failed.');
+      } finally {
+        setIsExtractingDoc(false);
+      }
+      return;
+    }
+
+    // Plain-text formats (.txt, .md, .csv, .json)
     const reader = new FileReader();
     reader.onload = (event) => {
-      const content = event.target?.result as string;
-      if (content) {
-        setMaterialText(content);
-      }
+      const content = (event.target?.result as string) || '';
+      setMaterialText(content);
+      const words = content.trim() ? content.trim().split(/\s+/).length : 0;
+      setExtractMeta({
+        fileType: ext.toUpperCase() || 'TXT',
+        pageCount: 1,
+        wordCount: words,
+        detectedContentType: 'lecture_notes',
+        warnings: [],
+      });
     };
     reader.readAsText(file);
   };
 
-  const handleGenerate = async () => {
+  const handleGenerate = async (bypassCache = false) => {
     setErrorMessage(null);
+
+    if (isExtractingDoc) {
+      setErrorMessage('Still extracting text from your document. Please wait a moment...');
+      return;
+    }
 
     if (activeTab === 'topic' && !topic.trim()) {
       setErrorMessage('Please enter an assessment topic.');
@@ -135,19 +211,20 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
 
     setIsGenerating(true);
     setGeneratedQuiz(null);
+    setLbTelemetry(null);
     setGenerationStep('Step 1/3: 🔍 Extracting pedagogical concepts & boundary conditions...');
 
     const step2Timer = setTimeout(() => {
-      setGenerationStep('Step 2/3: 🧠 Engaging ALIX AI Neural Engine...');
+      setGenerationStep('Step 2/3: ⚡ Routing via ALIX Load Balancer to AI Neural Engine...');
     }, 1500);
 
     const step3Timer = setTimeout(() => {
-      setGenerationStep('Step 3/3: 🎨 Synthesizing slide deck with cognitive distractors...');
+      setGenerationStep('Step 3/3: 🎨 Verifying answers & balancing cognitive distractors...');
     }, 4500);
 
     try {
       const token = localStorage.getItem('alix_auth_token') || '';
-      const res = await fetch(`${REALTIME_URL}/api/ai/generate`, {
+      const res = await loadBalancedFetch('/api/ai/generate', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -161,6 +238,7 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
           questionCount,
           difficulty,
           materialText: materialText.trim(),
+          bypassCache,
         }),
       });
 
@@ -171,6 +249,7 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
       if (res.ok && data.success && data.quiz) {
         setGeneratedQuiz(data.quiz);
         setModelUsed(data.modelUsed || 'ALIX AI Pedagogical Engine');
+        setLbTelemetry(data.loadBalancer || null);
       } else {
         setErrorMessage(data.error || 'AI generation failed. Please try again.');
       }
@@ -336,20 +415,46 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
                     <label className="block border-2 border-dashed border-slate-300 hover:border-violet-600 hover:bg-violet-50/50 rounded-2xl p-6 transition-all cursor-pointer group">
                       <input
                         type="file"
-                        accept=".txt,.md,.json,.pdf,.csv"
+                        accept=".txt,.md,.json,.pdf,.docx,.pptx,.xlsx,.xls,.csv"
                         onChange={handleFileUpload}
                         className="hidden"
                       />
                       <div className="w-12 h-12 rounded-2xl bg-violet-100 text-violet-700 flex items-center justify-center mx-auto mb-2 group-hover:scale-105 transition-transform">
-                        <Upload className="w-6 h-6" />
+                        {isExtractingDoc ? (
+                          <RefreshCw className="w-6 h-6 animate-spin" />
+                        ) : (
+                          <Upload className="w-6 h-6" />
+                        )}
                       </div>
                       <div className="text-sm font-heading font-black text-slate-900">
-                        {uploadedFileName ? `Attached: ${uploadedFileName}` : 'Drag & drop lecture notes, syllabus, or slides'}
+                        {isExtractingDoc
+                          ? `Extracting structured text from ${uploadedFileName}...`
+                          : uploadedFileName
+                          ? `Attached: ${uploadedFileName}`
+                          : 'Drag & drop PDF, Word, PowerPoint, or lecture notes'}
                       </div>
                       <div className="text-xs font-semibold text-slate-500 mt-1">
-                        Supports .txt, .md, .pdf, or syllabus transcripts
+                        Supports .pdf, .docx, .pptx, .xlsx, .csv, .txt, .md
                       </div>
                     </label>
+
+                    {extractMeta && (
+                      <div className="space-y-2 text-left">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                          <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            ✓ {extractMeta.fileType} Extracted ({extractMeta.pageCount} {extractMeta.fileType === 'PPTX' ? 'slides' : 'pages'} • {extractMeta.wordCount.toLocaleString()} words)
+                          </span>
+                          <span className="px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200">
+                            Mode: {extractMeta.detectedContentType === 'question_bank' ? 'Question Bank Extraction' : 'Concept Synthesis'}
+                          </span>
+                        </div>
+                        {extractMeta.warnings.map((w, idx) => (
+                          <div key={idx} className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
+                            ⚠ {w}
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
                     <div className="text-left space-y-1.5 pt-2">
                       <label className="block text-xs font-black uppercase tracking-wider text-slate-700">
@@ -496,8 +601,8 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={handleGenerate}
-                  disabled={isGenerating}
+                  onClick={() => handleGenerate(false)}
+                  disabled={isGenerating || isExtractingDoc}
                   className="btn-tactile-primary"
                 >
                   <Sparkles className="w-4 h-4 text-amber-300" />
@@ -521,12 +626,17 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
                     </div>
                     <div className="text-xs font-bold text-emerald-800">
                       Engine: {modelUsed}
+                      {lbTelemetry && (
+                        <span className="ml-2 text-[10px] font-mono bg-white/80 px-2 py-0.5 rounded-full border border-emerald-200 text-emerald-900">
+                          {lbTelemetry.fromCache ? 'LB Cache Hit' : `${lbTelemetry.latencyMs}ms`} • {lbTelemetry.strategy}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setGeneratedQuiz(null)}
+                  onClick={() => handleGenerate(true)}
                   className="btn-tactile-white text-xs px-3 py-1.5"
                 >
                   Regenerate
@@ -549,20 +659,31 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
                       {q.text}
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
-                      {q.options?.map((opt: string, optIdx: number) => (
-                        <div
-                          key={optIdx}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${
-                            optIdx === q.correctIndex
-                              ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
-                              : 'bg-white border-slate-200 text-slate-700'
-                          }`}
-                        >
-                          <span className="opacity-60 mr-1.5 font-mono">{optIdx + 1}.</span>
-                          {opt}
-                        </div>
-                      ))}
+                      {q.options?.map((opt: string, optIdx: number) => {
+                        const isCorrectOpt = Array.isArray(q.correctIndices)
+                          ? q.correctIndices.includes(optIdx)
+                          : optIdx === q.correctIndex;
+                        return (
+                          <div
+                            key={optIdx}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${
+                              isCorrectOpt
+                                ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
+                                : 'bg-white border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            <span className="opacity-60 mr-1.5 font-mono">{optIdx + 1}.</span>
+                            {opt}
+                          </div>
+                        );
+                      })}
                     </div>
+                    {q.explanation && (
+                      <div className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 leading-relaxed">
+                        <span className="font-black text-violet-700">Concept Rationale: </span>
+                        {q.explanation}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

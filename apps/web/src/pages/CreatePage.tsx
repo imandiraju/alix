@@ -47,6 +47,7 @@ interface QuestionDraft {
   options: string[];
   correctIndex: number;
   correctIndices?: number[];
+  explanation?: string;
   image?: string;
   mediaUrl?: string;
 }
@@ -322,6 +323,7 @@ export const CreatePage: React.FC = () => {
         correctIndices: Array.isArray(q.correctIndices)
           ? q.correctIndices
           : [typeof q.correctIndex === 'number' ? q.correctIndex : 0],
+        explanation: typeof q.explanation === 'string' ? q.explanation : '',
       }));
       setQuestions(mappedQuestions);
       setActiveQuestionId(mappedQuestions[0].id);

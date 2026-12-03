@@ -9,6 +9,7 @@ export interface IQuestion {
   options: string[];
   correctIndex: number;
   correctIndices?: number[];
+  explanation?: string;
   image?: string;
   mediaUrl?: string;
 }
@@ -37,6 +38,7 @@ const QuestionSchema = new Schema<IQuestion>(
     options: { type: [String], required: true },
     correctIndex: { type: Number, default: 0 },
     correctIndices: { type: [Number], default: [] },
+    explanation: { type: String, default: '' },
     image: { type: String, default: '' },
     mediaUrl: { type: String, default: '' },
   },

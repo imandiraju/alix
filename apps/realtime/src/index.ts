@@ -15,6 +15,7 @@ import sessionRouter from './routes/sessions.js';
 import rosterRouter from './routes/rosters.js';
 import aiRouter from './routes/ai.js';
 import adminRouter from './routes/admin.js';
+import { alixLoadBalancer } from './services/loadBalancer.js';
 
 dotenv.config();
 
@@ -35,7 +36,8 @@ app.use(
     credentials: true,
   }),
 );
-app.use(express.json());
+app.use(express.json({ limit: '20mb' }));
+app.use(alixLoadBalancer.expressMiddleware());
 
 // ─── REST API Routes ────────────────────────────────────────────────────────
 
@@ -62,9 +64,21 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
 
 app.get('/health', (_req, res) => {
   const isDbConnected = mongoose.connection.readyState === 1;
+  const lb = alixLoadBalancer.getTelemetry();
   res.json({
     status: 'ok',
     service: 'alix-realtime',
+    nodeId: lb.nodeId,
+    loadBalancer: {
+      strategy: lb.strategy,
+      activeHttpConnections: lb.http.activeConnections,
+      totalHttpRequests: lb.http.totalRequests,
+      avgHttpLatencyMs: lb.http.avgLatencyMs,
+      activeAiRequests: lb.activeAiRequests,
+      maxConcurrentAi: lb.maxConcurrentAi,
+      aiCacheHits: lb.aiGateway.cacheHits,
+      aiFailovers: lb.aiGateway.totalFailovers,
+    },
     database: {
       status: isDbConnected ? 'connected' : 'disconnected',
       readyState: mongoose.connection.readyState,

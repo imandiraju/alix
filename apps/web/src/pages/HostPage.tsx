@@ -937,6 +937,7 @@ export const HostPage: React.FC = () => {
     setIsConceptPushed(true);
     const correctIdx = currentQ.correctIndex ?? 0;
     const correctOptionText = currentQ.options[correctIdx] || 'Verified Solution';
+    const richExplanation = (currentQ as any)?.explanation?.trim();
     try {
       const socket = getSocket();
       socket.emit('broadcast-concept-card', {
@@ -944,8 +945,12 @@ export const HostPage: React.FC = () => {
         code: pin,
         concept: {
           title: currentQ.text,
-          takeaway: `The authoritative principle is "${correctOptionText}". Always isolate constraints before finalizing your answer.`,
-          trap: `Common misconception: jumping to distractors without verifying boundary values or edge conditions.`,
+          takeaway: richExplanation
+            ? `${richExplanation} (Verified answer: "${correctOptionText}")`
+            : `The authoritative principle is "${correctOptionText}". Always isolate constraints before finalizing your answer.`,
+          trap: richExplanation
+            ? `Check distractor reasoning carefully against the core principle before locking your choice.`
+            : `Common misconception: jumping to distractors without verifying boundary values or edge conditions.`,
           formula: `Active Recall Tip: Re-read prompt → verify prerequisites → eliminate traps.`,
         },
       });
@@ -2072,7 +2077,9 @@ export const HostPage: React.FC = () => {
                         <span>Core Principle</span>
                       </div>
                       <p className="text-[#626262] leading-relaxed font-medium">
-                        The authoritative solution is derived by strictly isolating constraints and matching the fundamental definition.
+                        {(currentQ as any)?.explanation?.trim()
+                          ? (currentQ as any).explanation
+                          : 'The authoritative solution is derived by strictly isolating constraints and matching the fundamental definition.'}
                       </p>
                     </div>
 

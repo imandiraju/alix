@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
-import { REALTIME_URL } from '../services/socket';
+import { REALTIME_URL, loadBalancedFetch } from '../services/socket';
 import { useAuth } from '../context/AuthContext';
 import {
   ShieldCheck,
@@ -21,6 +21,8 @@ import {
   Users,
   Activity,
   Award,
+  GitBranch,
+  RotateCcw,
 } from 'lucide-react';
 
 export const AdminPage: React.FC = () => {
@@ -33,9 +35,16 @@ export const AdminPage: React.FC = () => {
 
   // Form edit state
   const [apiKeyInput, setApiKeyInput] = useState('');
+  const [apiKeysPoolInput, setApiKeysPoolInput] = useState('');
   const [showKey, setShowKey] = useState(false);
-  const [primaryModel, setPrimaryModel] = useState('x-ai/grok-2-vision-1212');
-  const [fallbackModel, setFallbackModel] = useState('google/gemini-2.0-flash-exp:free');
+  const [primaryModel, setPrimaryModel] = useState('google/gemini-2.0-flash-001');
+  const [fallbackModel, setFallbackModel] = useState('x-ai/grok-3-mini-beta');
+
+  // Load Balancer state
+  const [lbTelemetry, setLbTelemetry] = useState<any>(null);
+  const [lbStrategy, setLbStrategy] = useState<string>('weighted_latency');
+  const [maxConcurrentAi, setMaxConcurrentAi] = useState<number>(8);
+  const [isUpdatingLb, setIsUpdatingLb] = useState(false);
 
   // Status & action messages
   const [isSaving, setIsSaving] = useState(false);
@@ -56,14 +65,17 @@ export const AdminPage: React.FC = () => {
     try {
       setLoading(true);
       const token = localStorage.getItem('alix_auth_token') || '';
-      const [configRes, metricsRes, teachersRes] = await Promise.all([
-        fetch(`${REALTIME_URL}/api/admin/config`, {
+      const [configRes, metricsRes, teachersRes, lbRes] = await Promise.all([
+        loadBalancedFetch('/api/admin/config', {
           headers: { Authorization: `Bearer ${token}` },
         }),
-        fetch(`${REALTIME_URL}/api/admin/overview`, {
+        loadBalancedFetch('/api/admin/overview', {
           headers: { Authorization: `Bearer ${token}` },
         }),
-        fetch(`${REALTIME_URL}/api/admin/teachers`, {
+        loadBalancedFetch('/api/admin/teachers', {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        loadBalancedFetch('/api/admin/load-balancer', {
           headers: { Authorization: `Bearer ${token}` },
         }),
       ]);
@@ -74,6 +86,8 @@ export const AdminPage: React.FC = () => {
           setConfig(cData.config);
           if (cData.config.primaryModel) setPrimaryModel(cData.config.primaryModel);
           if (cData.config.fallbackModel) setFallbackModel(cData.config.fallbackModel);
+          if (cData.config.lbStrategy) setLbStrategy(cData.config.lbStrategy);
+          if (typeof cData.config.maxConcurrentAi === 'number') setMaxConcurrentAi(cData.config.maxConcurrentAi);
         }
       }
 
@@ -85,6 +99,11 @@ export const AdminPage: React.FC = () => {
       if (teachersRes.ok) {
         const tData = await teachersRes.json();
         if (tData.teachers) setTeachers(tData.teachers);
+      }
+
+      if (lbRes.ok) {
+        const lbData = await lbRes.json();
+        if (lbData.telemetry) setLbTelemetry(lbData.telemetry);
       }
     } catch (err) {
       console.warn('Admin fetch error:', err);
@@ -202,10 +221,15 @@ export const AdminPage: React.FC = () => {
       const payload: any = {
         primaryModel,
         fallbackModel,
+        lbStrategy,
+        maxConcurrentAi,
       };
 
       if (apiKeyInput.trim()) {
         payload.openrouterKey = apiKeyInput.trim();
+      }
+      if (apiKeysPoolInput.trim()) {
+        payload.apiKeysPool = apiKeysPoolInput.trim();
       }
 
       const res = await fetch(`${REALTIME_URL}/api/admin/config`, {
@@ -221,9 +245,10 @@ export const AdminPage: React.FC = () => {
       if (res.ok) {
         setSaveMessage({
           type: 'success',
-          text: '🎉 Configuration saved to MongoDB database! AI Premium Quiz Studio is live and operational.',
+          text: '🎉 Configuration saved to MongoDB database! AI Premium Quiz Studio & Load Balancer updated.',
         });
         setApiKeyInput('');
+        setApiKeysPoolInput('');
         fetchAdminData();
       } else {
         setSaveMessage({
@@ -238,6 +263,60 @@ export const AdminPage: React.FC = () => {
       });
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleUpdateLoadBalancer = async (nextStrategy?: string, nextConcurrency?: number) => {
+    setIsUpdatingLb(true);
+    try {
+      const token = localStorage.getItem('alix_auth_token') || '';
+      const res = await loadBalancedFetch('/api/admin/load-balancer/config', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          strategy: nextStrategy || lbStrategy,
+          maxConcurrentAi: nextConcurrency ?? maxConcurrentAi,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.telemetry) {
+        setLbTelemetry(data.telemetry);
+        setSaveMessage({
+          type: 'success',
+          text: `⚡ Load Balancer updated to "${nextStrategy || lbStrategy}" routing.`,
+        });
+      }
+    } catch (err: any) {
+      setSaveMessage({ type: 'error', text: err?.message || 'Failed to update load balancer.' });
+    } finally {
+      setIsUpdatingLb(false);
+    }
+  };
+
+  const handleResetLoadBalancer = async (flushCache = false) => {
+    setIsUpdatingLb(true);
+    try {
+      const token = localStorage.getItem('alix_auth_token') || '';
+      const res = await loadBalancedFetch('/api/admin/load-balancer/reset', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ flushCache }),
+      });
+      const data = await res.json();
+      if (res.ok && data.telemetry) {
+        setLbTelemetry(data.telemetry);
+        setSaveMessage({ type: 'success', text: data.message });
+      }
+    } catch (err: any) {
+      setSaveMessage({ type: 'error', text: err?.message || 'Failed to reset circuit breakers.' });
+    } finally {
+      setIsUpdatingLb(false);
     }
   };
 
@@ -498,6 +577,25 @@ export const AdminPage: React.FC = () => {
                 </p>
               </div>
 
+              {/* Load-Balanced Multi-Key Pool */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-xs font-black uppercase tracking-wider text-slate-700">
+                    Load-Balanced Backup API Key Pool (Optional — One per line)
+                  </label>
+                  <span className="text-[11px] font-bold text-indigo-600">
+                    {config?.poolKeyCount ? `${config.poolKeyCount} Active Key(s) in Pool` : 'Single Key Mode'}
+                  </span>
+                </div>
+                <textarea
+                  rows={2}
+                  value={apiKeysPoolInput}
+                  onChange={(e) => setApiKeysPoolInput(e.target.value)}
+                  placeholder="Optional: Paste additional sk-or-v1-... keys (one per line or comma-separated) to distribute AI traffic across keys"
+                  className="w-full px-4 py-2.5 rounded-2xl bg-white border border-slate-300 text-slate-900 font-mono text-xs outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 transition-all"
+                />
+              </div>
+
               {/* Model Priority Routing */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                 <div>
@@ -509,12 +607,11 @@ export const AdminPage: React.FC = () => {
                     onChange={(e) => setPrimaryModel(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 outline-none focus:border-indigo-600 cursor-pointer"
                   >
-                    <option value="x-ai/grok-2-vision-1212">ALIX High-Performance Neural Engine (Recommended)</option>
-                    <option value="x-ai/grok-beta">ALIX Precision Reasoning Engine</option>
-                    <option value="google/gemini-2.0-flash-exp:free">ALIX Ultra-Fast Inference Engine (Standard)</option>
-                    <option value="google/gemini-2.0-flash-001">ALIX Ultra-Fast Production Engine</option>
+                    <option value="google/gemini-2.0-flash-001">ALIX Ultra-Fast Production Engine (Recommended)</option>
+                    <option value="google/gemini-2.5-flash">ALIX High-Precision Neural Engine</option>
+                    <option value="x-ai/grok-3-mini-beta">ALIX Precision Reasoning Engine</option>
+                    <option value="openai/gpt-4o-mini">ALIX Comprehensive Curriculum Engine</option>
                     <option value="anthropic/claude-3.5-sonnet">ALIX Deep Pedagogical Synthesis Engine</option>
-                    <option value="openai/gpt-4o">ALIX Comprehensive Curriculum Engine</option>
                   </select>
                 </div>
 
@@ -527,8 +624,9 @@ export const AdminPage: React.FC = () => {
                     onChange={(e) => setFallbackModel(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 outline-none focus:border-indigo-600 cursor-pointer"
                   >
-                    <option value="google/gemini-2.0-flash-exp:free">ALIX Ultra-Fast Inference Engine (Standard)</option>
-                    <option value="google/gemini-flash-1.5">ALIX Balanced Academic Engine</option>
+                    <option value="x-ai/grok-3-mini-beta">ALIX Precision Reasoning Engine</option>
+                    <option value="google/gemini-2.0-flash-001">ALIX Ultra-Fast Production Engine</option>
+                    <option value="deepseek/deepseek-chat-v3-0324:free">ALIX Adaptive Reasoning Engine</option>
                     <option value="meta-llama/llama-3.3-70b-instruct:free">ALIX High-Capacity Backup Engine</option>
                     <option value="qwen/qwen-2.5-72b-instruct:free">ALIX Multilingual Reasoning Engine</option>
                   </select>
@@ -649,6 +747,156 @@ export const AdminPage: React.FC = () => {
               </Link>
             </div>
           </div>
+        </div>
+
+        {/* ─── ALIX Gateway Load Balancer & Circuit Breaker Telemetry ─────────── */}
+        <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-6">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+            <div>
+              <div className="flex items-center gap-2">
+                <GitBranch className="w-5 h-5 text-emerald-600" />
+                <h2 className="text-lg font-heading font-black text-slate-900">
+                  ALIX Gateway Load Balancer & Node Health
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase">
+                  Active
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                Distributes AI & API traffic across healthy key slots and neural nodes with automatic circuit breaking, latency scoring, and response caching.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={fetchAdminData}
+                className="btn-tactile-white text-xs px-3 py-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Refresh Telemetry</span>
+              </button>
+              <button
+                type="button"
+                disabled={isUpdatingLb}
+                onClick={() => handleResetLoadBalancer(true)}
+                className="btn-tactile-primary text-xs px-3 py-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Circuits & Cache</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Routing Controls & Global Metrics */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
+              <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500">
+                Load Balancing Strategy
+              </label>
+              <select
+                value={lbStrategy}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setLbStrategy(val);
+                  handleUpdateLoadBalancer(val, maxConcurrentAi);
+                }}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900 outline-none focus:border-indigo-600 cursor-pointer"
+              >
+                <option value="weighted_latency">Weighted Latency (Adaptive)</option>
+                <option value="round_robin">Round Robin</option>
+                <option value="least_connections">Least Connections</option>
+                <option value="priority_failover">Strict Priority Failover</option>
+              </select>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+              <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                Active Worker Node / Concurrency
+              </div>
+              <div className="text-sm font-mono font-black text-slate-900 truncate">
+                {lbTelemetry?.nodeId || 'alix-gw-active'}
+              </div>
+              <div className="text-xs font-bold text-indigo-700">
+                In-Flight AI: {lbTelemetry?.activeAiRequests ?? 0} / {lbTelemetry?.maxConcurrentAi ?? maxConcurrentAi}
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+              <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                Gateway Traffic & Failovers
+              </div>
+              <div className="text-sm font-heading font-black text-slate-900">
+                {lbTelemetry?.http?.totalRequests ?? 0} HTTP • {lbTelemetry?.aiGateway?.totalDispatches ?? 0} AI
+              </div>
+              <div className="text-xs font-bold text-emerald-700">
+                Failovers: {lbTelemetry?.aiGateway?.totalFailovers ?? 0} • Avg {lbTelemetry?.http?.avgLatencyMs ?? 0}ms
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+              <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                Response Cache & Key Slots
+              </div>
+              <div className="text-sm font-heading font-black text-slate-900">
+                {lbTelemetry?.aiGateway?.cacheHits ?? 0} Cache Hits ({lbTelemetry?.aiGateway?.cacheSize ?? 0} entries)
+              </div>
+              <div className="text-xs font-bold text-purple-700">
+                {lbTelemetry?.keyPool?.length ?? config?.poolKeyCount ?? 0} Key Slot(s) Pooled
+              </div>
+            </div>
+          </div>
+
+          {/* Model Worker Nodes Table */}
+          {lbTelemetry?.modelNodes && (
+            <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-black uppercase tracking-wider text-[10px]">
+                  <tr>
+                    <th className="py-2.5 px-4">Engine Node</th>
+                    <th className="py-2.5 px-4">Tier</th>
+                    <th className="py-2.5 px-4">Circuit State</th>
+                    <th className="py-2.5 px-4">Avg Latency</th>
+                    <th className="py-2.5 px-4 text-right">Requests (OK / Fail)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {lbTelemetry.modelNodes.map((node: any, idx: number) => (
+                    <tr key={node.id} className="hover:bg-slate-50/70">
+                      <td className="py-2.5 px-4">
+                        <div className="font-bold text-slate-900">{node.brandName}</div>
+                        <div className="text-[10px] font-mono text-slate-400">worker-node-{idx + 1}</div>
+                      </td>
+                      <td className="py-2.5 px-4 uppercase text-[10px] font-black text-slate-600">
+                        {node.tier}
+                      </td>
+                      <td className="py-2.5 px-4">
+                        {node.circuitState === 'closed' ? (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase">
+                            ● Healthy
+                          </span>
+                        ) : node.circuitState === 'half_open' ? (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black uppercase">
+                            ◐ Probing
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-black uppercase">
+                            ✕ Cooldown ({node.cooldownRemainingSec}s)
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-slate-700">{node.avgLatencyMs} ms</td>
+                      <td className="py-2.5 px-4 text-right font-mono">
+                        <span className="font-bold text-slate-900">{node.totalRequests}</span>{' '}
+                        <span className="text-emerald-600">({node.successCount}</span> /{' '}
+                        <span className="text-rose-600">{node.failureCount})</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
         {/* ─── Educator AI Studio Licensing & Access Controls ──────────────────── */}
