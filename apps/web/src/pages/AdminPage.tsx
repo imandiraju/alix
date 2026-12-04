@@ -23,6 +23,11 @@ import {
   Award,
   GitBranch,
   RotateCcw,
+  Workflow,
+  Download,
+  Copy,
+  Send,
+  Wrench,
 } from 'lucide-react';
 
 export const AdminPage: React.FC = () => {
@@ -46,6 +51,18 @@ export const AdminPage: React.FC = () => {
   const [maxConcurrentAi, setMaxConcurrentAi] = useState<number>(8);
   const [isUpdatingLb, setIsUpdatingLb] = useState(false);
 
+  // Self-Healer & n8n Automation state
+  const [autoHealer, setAutoHealer] = useState<any>(null);
+  const [isHealing, setIsHealing] = useState(false);
+  const [n8nEnabled, setN8nEnabled] = useState(false);
+  const [n8nWebhookUrl, setN8nWebhookUrl] = useState('');
+  const [n8nSecret, setN8nSecret] = useState('');
+  const [n8nEvents, setN8nEvents] = useState<string[]>([]);
+  const [n8nAvailableEvents, setN8nAvailableEvents] = useState<string[]>([]);
+  const [n8nLogs, setN8nLogs] = useState<any[]>([]);
+  const [isSavingN8n, setIsSavingN8n] = useState(false);
+  const [isTestingN8n, setIsTestingN8n] = useState(false);
+
   // Status & action messages
   const [isSaving, setIsSaving] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
@@ -65,7 +82,7 @@ export const AdminPage: React.FC = () => {
     try {
       setLoading(true);
       const token = localStorage.getItem('alix_auth_token') || '';
-      const [configRes, metricsRes, teachersRes, lbRes] = await Promise.all([
+      const [configRes, metricsRes, teachersRes, lbRes, healRes, n8nRes] = await Promise.all([
         loadBalancedFetch('/api/admin/config', {
           headers: { Authorization: `Bearer ${token}` },
         }),
@@ -76,6 +93,12 @@ export const AdminPage: React.FC = () => {
           headers: { Authorization: `Bearer ${token}` },
         }),
         loadBalancedFetch('/api/admin/load-balancer', {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        loadBalancedFetch('/api/admin/auto-heal', {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        loadBalancedFetch('/api/admin/n8n', {
           headers: { Authorization: `Bearer ${token}` },
         }),
       ]);
@@ -104,6 +127,23 @@ export const AdminPage: React.FC = () => {
       if (lbRes.ok) {
         const lbData = await lbRes.json();
         if (lbData.telemetry) setLbTelemetry(lbData.telemetry);
+      }
+
+      if (healRes.ok) {
+        const hData = await healRes.json();
+        if (hData.autoHealer) setAutoHealer(hData.autoHealer);
+      }
+
+      if (n8nRes.ok) {
+        const nData = await n8nRes.json();
+        if (nData.settings) {
+          setN8nEnabled(Boolean(nData.settings.enabled));
+          setN8nWebhookUrl(nData.settings.webhookUrl || '');
+          setN8nSecret(nData.settings.secretToken || '');
+          setN8nEvents(nData.settings.subscribedEvents || []);
+        }
+        if (Array.isArray(nData.availableEvents)) setN8nAvailableEvents(nData.availableEvents);
+        if (Array.isArray(nData.deliveryLogs)) setN8nLogs(nData.deliveryLogs);
       }
     } catch (err) {
       console.warn('Admin fetch error:', err);
@@ -318,6 +358,110 @@ export const AdminPage: React.FC = () => {
     } finally {
       setIsUpdatingLb(false);
     }
+  };
+
+  const handleRunAutoHeal = async () => {
+    setIsHealing(true);
+    try {
+      const token = localStorage.getItem('alix_auth_token') || '';
+      const res = await loadBalancedFetch('/api/admin/auto-heal', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (data.telemetry) setLbTelemetry(data.telemetry);
+        if (data.autoHealer) setAutoHealer(data.autoHealer);
+        if (data.primaryModel) setPrimaryModel(data.primaryModel);
+        if (data.fallbackModel) setFallbackModel(data.fallbackModel);
+        setSaveMessage({ type: 'success', text: data.message });
+      } else {
+        setSaveMessage({ type: 'error', text: data.error || 'Auto-heal failed.' });
+      }
+    } catch (err: any) {
+      setSaveMessage({ type: 'error', text: err?.message || 'Auto-heal network error.' });
+    } finally {
+      setIsHealing(false);
+    }
+  };
+
+  const handleSaveN8n = async (regenerateSecret = false) => {
+    setIsSavingN8n(true);
+    try {
+      const token = localStorage.getItem('alix_auth_token') || '';
+      const res = await loadBalancedFetch('/api/admin/n8n', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          enabled: n8nEnabled,
+          webhookUrl: n8nWebhookUrl.trim(),
+          subscribedEvents: n8nEvents,
+          regenerateSecret,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.settings) {
+        setN8nEnabled(data.settings.enabled);
+        setN8nWebhookUrl(data.settings.webhookUrl);
+        setN8nSecret(data.settings.secretToken);
+        setN8nEvents(data.settings.subscribedEvents);
+        setSaveMessage({ type: 'success', text: data.message });
+      } else {
+        setSaveMessage({ type: 'error', text: data.error || 'Failed to save n8n settings.' });
+      }
+    } catch (err: any) {
+      setSaveMessage({ type: 'error', text: err?.message || 'Error saving n8n settings.' });
+    } finally {
+      setIsSavingN8n(false);
+    }
+  };
+
+  const handleTestN8n = async () => {
+    setIsTestingN8n(true);
+    try {
+      const token = localStorage.getItem('alix_auth_token') || '';
+      const res = await loadBalancedFetch('/api/admin/n8n/test', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ webhookUrl: n8nWebhookUrl.trim() }),
+      });
+      const data = await res.json();
+      if (Array.isArray(data.deliveryLogs)) setN8nLogs(data.deliveryLogs);
+      if (res.ok && data.success) {
+        setSaveMessage({ type: 'success', text: `✅ n8n webhook responded HTTP ${data.log?.httpStatus} in ${data.log?.latencyMs}ms!` });
+      } else {
+        setSaveMessage({ type: 'error', text: data.error || 'n8n test ping failed.' });
+      }
+    } catch (err: any) {
+      setSaveMessage({ type: 'error', text: err?.message || 'Failed to reach n8n webhook.' });
+    } finally {
+      setIsTestingN8n(false);
+    }
+  };
+
+  const handleDownloadN8nBlueprint = async () => {
+    try {
+      const token = localStorage.getItem('alix_auth_token') || '';
+      const res = await loadBalancedFetch('/api/admin/n8n/blueprint', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (res.ok && data.blueprint) {
+        const blob = new Blob([JSON.stringify(data.blueprint, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'alix-n8n-self-healing-automation.json';
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+    } catch {}
   };
 
   // ─── If User is NOT an Admin: Strict Denial Screen ────────────────────────────
@@ -778,6 +922,15 @@ export const AdminPage: React.FC = () => {
               </button>
               <button
                 type="button"
+                disabled={isHealing}
+                onClick={handleRunAutoHeal}
+                className="btn-tactile-green text-xs px-3 py-1.5"
+              >
+                <Wrench className={`w-3.5 h-3.5 ${isHealing ? 'animate-spin' : ''}`} />
+                <span>{isHealing ? 'Syncing & Healing...' : 'Auto-Heal Models Now'}</span>
+              </button>
+              <button
+                type="button"
                 disabled={isUpdatingLb}
                 onClick={() => handleResetLoadBalancer(true)}
                 className="btn-tactile-primary text-xs px-3 py-1.5"
@@ -904,6 +1057,214 @@ export const AdminPage: React.FC = () => {
               </table>
             </div>
           )}
+
+          {/* Self-Healer Live Sync & Replacement History */}
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-black text-slate-800 uppercase tracking-wider text-[11px]">
+                Self-Healing Registry Sync
+              </span>
+              <span className="text-[11px] font-mono text-slate-500">
+                {autoHealer?.lastSyncAt
+                  ? `Last verified ${new Date(autoHealer.lastSyncAt).toLocaleTimeString()} • ${autoHealer.liveCatalogCount} live registry models`
+                  : 'Runs automatically on boot, every 6h, and on any HTTP 404'}
+              </span>
+            </div>
+            {autoHealer?.history?.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                {autoHealer.history.slice(0, 4).map((h: any) => (
+                  <div key={h.id} className="text-[11px] font-mono bg-white border border-slate-200 rounded-xl px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <span className="text-rose-600 line-through mr-2">{h.deadModel}</span>
+                      <span className="text-emerald-700 font-bold">➔ {h.replacementModel}</span>
+                    </span>
+                    <span className="text-slate-400">
+                      {h.trigger} • {new Date(h.timestamp).toLocaleTimeString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ─── n8n Workflow Automation & Self-Healing Bridge ─────────────────── */}
+        <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-6">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+            <div>
+              <div className="flex items-center gap-2">
+                <Workflow className="w-5 h-5 text-orange-600" />
+                <h2 className="text-lg font-heading font-black text-slate-900">
+                  n8n Workflow Automation & Self-Healing Bridge
+                </h2>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                    n8nEnabled && n8nWebhookUrl
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {n8nEnabled && n8nWebhookUrl ? 'Connected' : 'Ready to Connect'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                Stream real-time ALIX events (deprecated model alerts, quiz completions, attendance, rosters) to n8n and allow n8n cron workflows to sync & heal ALIX automatically.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadN8nBlueprint}
+                className="btn-tactile-white text-xs px-3 py-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download n8n Workflow (.json)</span>
+              </button>
+              <button
+                type="button"
+                disabled={isTestingN8n || !n8nWebhookUrl.trim()}
+                onClick={handleTestN8n}
+                className="btn-tactile-blue text-xs px-3 py-1.5"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{isTestingN8n ? 'Pinging...' : 'Test Webhook'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Outbound n8n Webhook Configuration */}
+            <div className="space-y-4">
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                <div>
+                  <div className="text-xs font-black text-slate-900">Outbound Event Streaming</div>
+                  <div className="text-[11px] text-slate-500">Dispatch signed JSON webhooks to your n8n workflow</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setN8nEnabled((v) => !v)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer transition-all ${
+                    n8nEnabled ? 'bg-emerald-600 text-white' : 'bg-slate-300 text-slate-700'
+                  }`}
+                >
+                  {n8nEnabled ? 'Enabled' : 'Disabled'}
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-black uppercase tracking-wider text-slate-700 mb-1.5">
+                  n8n Webhook Trigger URL
+                </label>
+                <input
+                  type="url"
+                  value={n8nWebhookUrl}
+                  onChange={(e) => setN8nWebhookUrl(e.target.value)}
+                  placeholder="https://your-n8n-instance.app.n8n.cloud/webhook/alix-platform-events"
+                  className="w-full px-4 py-2.5 rounded-xl bg-white border border-slate-300 font-mono text-xs text-slate-900 outline-none focus:border-indigo-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-black uppercase tracking-wider text-slate-700 mb-1.5">
+                  Subscribed Automation Events
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {(n8nAvailableEvents.length > 0
+                    ? n8nAvailableEvents
+                    : ['ai.model_deprecated', 'ai.model_healed', 'ai.gateway_failover', 'ai.quiz_generated', 'session.completed', 'roster.uploaded']
+                  ).map((evt) => {
+                    const active = n8nEvents.includes(evt);
+                    return (
+                      <button
+                        key={evt}
+                        type="button"
+                        onClick={() =>
+                          setN8nEvents((prev) =>
+                            prev.includes(evt) ? prev.filter((x) => x !== evt) : [...prev, evt]
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border cursor-pointer transition-all ${
+                          active
+                            ? 'bg-indigo-50 border-indigo-300 text-indigo-800'
+                            : 'bg-white border-slate-200 text-slate-500'
+                        }`}
+                      >
+                        {active ? '✓ ' : ''}{evt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={isSavingN8n}
+                onClick={() => handleSaveN8n(false)}
+                className="btn-tactile-primary text-xs px-4 py-2"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{isSavingN8n ? 'Saving n8n Config...' : 'Save n8n Configuration'}</span>
+              </button>
+            </div>
+
+            {/* Inbound n8n API & Signing Secret */}
+            <div className="space-y-4">
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black uppercase tracking-wider text-slate-700">
+                    Inbound n8n Secret (X-ALIX-N8N-Secret)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => n8nSecret && navigator.clipboard?.writeText(n8nSecret)}
+                      className="px-2 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-bold text-slate-700 hover:bg-slate-100 flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span>Copy</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveN8n(true)}
+                      className="px-2 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    >
+                      Rotate
+                    </button>
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-slate-200 font-mono text-[11px] text-slate-800 break-all">
+                  {n8nSecret || 'Click Save n8n Configuration to generate secret'}
+                </div>
+                <div className="text-[11px] text-slate-500 space-y-1 pt-1">
+                  <div><strong>Auto-Heal Sync Endpoint:</strong> <code className="text-indigo-700">POST {REALTIME_URL}/api/n8n/sync-models</code></div>
+                  <div><strong>Quiz Automation Endpoint:</strong> <code className="text-indigo-700">POST {REALTIME_URL}/api/n8n/generate-quiz</code></div>
+                  <div><strong>Health Poll Endpoint:</strong> <code className="text-indigo-700">GET {REALTIME_URL}/api/n8n/health</code></div>
+                </div>
+              </div>
+
+              {/* Recent n8n Webhook Deliveries */}
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="text-[11px] font-black uppercase tracking-wider text-slate-600">
+                  Recent n8n Webhook Deliveries
+                </div>
+                {n8nLogs.length === 0 ? (
+                  <div className="text-xs text-slate-400 italic">No webhook events dispatched yet in this server cycle.</div>
+                ) : (
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                    {n8nLogs.slice(0, 8).map((log: any) => (
+                      <div key={log.id} className="text-[11px] font-mono bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-800">{log.event}</span>
+                        <span className={log.status === 'delivered' ? 'text-emerald-700 font-bold' : 'text-rose-600 font-bold'}>
+                          {log.status === 'delivered' ? `HTTP ${log.httpStatus} (${log.latencyMs}ms)` : log.error || 'Failed'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* ─── Educator AI Studio Licensing & Access Controls ──────────────────── */}

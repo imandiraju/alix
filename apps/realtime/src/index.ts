@@ -15,7 +15,9 @@ import sessionRouter from './routes/sessions.js';
 import rosterRouter from './routes/rosters.js';
 import aiRouter from './routes/ai.js';
 import adminRouter from './routes/admin.js';
+import n8nRouter from './routes/n8n.js';
 import { alixLoadBalancer } from './services/loadBalancer.js';
+import { startModelAutoHealerSchedule } from './services/modelAutoHealer.js';
 
 dotenv.config();
 
@@ -47,6 +49,7 @@ app.use('/api/sessions', sessionRouter);
 app.use('/api/rosters', rosterRouter);
 app.use('/api/ai', aiRouter);
 app.use('/api/admin', adminRouter);
+app.use('/api/n8n', n8nRouter);
 
 // ─── Socket.IO ──────────────────────────────────────────────────────────────
 
@@ -116,6 +119,7 @@ io.on('connection', (socket) => {
 // ─── Start Server ───────────────────────────────────────────────────────────
 
 httpServer.listen(PORT, () => {
+  startModelAutoHealerSchedule();
   console.log('');
   console.log('  ╔══════════════════════════════════════════════╗');
   console.log('  ║                                              ║');

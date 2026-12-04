@@ -5,6 +5,8 @@ import { Teacher } from '../models/Teacher.js';
 import { extractDocumentContent, detectMaterialKind } from '../services/documentExtractor.js';
 import { resolvePlatformAiGatewayConfig } from '../services/aiConfigHelper.js';
 import { alixLoadBalancer, formatBrandModelName } from '../services/loadBalancer.js';
+import { syncAndHealModels } from '../services/modelAutoHealer.js';
+import { dispatchN8nEvent } from '../services/n8nBridge.js';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'alix-edtech-secret-jwt-key-2026';
@@ -671,6 +673,26 @@ Ensure every question tests genuine understanding, includes realistic cognitive-
           const msg = `HTTP ${openRouterRes.status}: ${errorText.slice(0, 140)}`;
           console.warn(`[ALIX AI LB] Node ${step.model} failed: ${msg}`);
           alixLoadBalancer.recordFailure(step.model, step.apiKey, openRouterRes.status, msg);
+
+          // Self-Healing trigger: If model was deprecated or 404 on OpenRouter, heal catalog + notify n8n
+          if (
+            openRouterRes.status === 404 ||
+            /deprecated|no longer available|no provider serves/i.test(errorText)
+          ) {
+            dispatchN8nEvent('ai.model_deprecated', {
+              modelId: step.model,
+              statusCode: openRouterRes.status,
+              error: errorText.slice(0, 300),
+            }).catch(() => {});
+            syncAndHealModels('error', step.model, errorText).catch(() => {});
+          } else if (openRouterRes.status === 429 || openRouterRes.status >= 500) {
+            dispatchN8nEvent('ai.gateway_failover', {
+              failedModel: step.model,
+              statusCode: openRouterRes.status,
+              attempt: attempts,
+            }).catch(() => {});
+          }
+
           lastError = new Error(msg);
           continue;
         }
@@ -730,6 +752,16 @@ Ensure every question tests genuine understanding, includes realistic cognitive-
         };
 
         alixLoadBalancer.setCached(cacheKey, responsePayload);
+
+        dispatchN8nEvent('ai.quiz_generated', {
+          title: responsePayload.quiz.title,
+          subject: responsePayload.quiz.subject,
+          questionCount: sanitizedQuestions.length,
+          engine: responsePayload.modelUsed,
+          latencyMs: responsePayload.loadBalancer.latencyMs,
+          failoverUsed: responsePayload.loadBalancer.failoverUsed,
+        }).catch(() => {});
+
         return responsePayload;
       } catch (err: any) {
         const msg = err?.name === 'AbortError' ? 'Request timed out (16s)' : err?.message || 'Unknown error';

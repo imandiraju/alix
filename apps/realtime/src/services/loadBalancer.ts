@@ -183,6 +183,7 @@ class AlixLoadBalancer {
 
   private modelStats = new Map<string, InternalCircuitRecord>();
   private keyStats = new Map<string, InternalCircuitRecord>();
+  private activeCatalog: ModelNodeMeta[] = [...MODEL_CATALOG];
   private cache = new Map<string, CacheEntry<any>>();
   private inflightPromises = new Map<string, Promise<any>>();
 
@@ -200,9 +201,55 @@ class AlixLoadBalancer {
 
   constructor() {
     this.nodeId = `alix-gw-${process.pid}-${crypto.randomBytes(2).toString('hex')}`;
-    for (const m of MODEL_CATALOG) {
+    for (const m of this.activeCatalog) {
       this.ensureModelRecord(m.id);
     }
+  }
+
+  public getCatalog(): ModelNodeMeta[] {
+    return [...this.activeCatalog];
+  }
+
+  /**
+   * Hot-swaps a deprecated or 404 model ID in the live routing catalog with a healthy replacement,
+   * removing stale circuit records so traffic flows immediately with zero downtime.
+   */
+  public replaceCatalogModel(deadId: string, newId: string): boolean {
+    const cleanDead = (deadId || '').trim();
+    const cleanNew = (newId || '').trim();
+    if (!cleanDead || !cleanNew || cleanDead === cleanNew) return false;
+
+    const existingIdx = this.activeCatalog.findIndex((m) => m.id === cleanDead);
+    const alreadyPresent = this.activeCatalog.some((m) => m.id === cleanNew);
+
+    if (existingIdx >= 0) {
+      if (alreadyPresent) {
+        this.activeCatalog.splice(existingIdx, 1);
+      } else {
+        const old = this.activeCatalog[existingIdx];
+        this.activeCatalog[existingIdx] = {
+          id: cleanNew,
+          brandName: old.brandName || formatBrandModelName(cleanNew),
+          tier: old.tier,
+          supportsJsonObject:
+            cleanNew.includes('gemini') || cleanNew.includes('gpt-4') || cleanNew.includes('grok'),
+          weight: old.weight,
+        };
+      }
+    } else if (!alreadyPresent) {
+      this.activeCatalog.push({
+        id: cleanNew,
+        brandName: formatBrandModelName(cleanNew),
+        tier: 'secondary',
+        supportsJsonObject:
+          cleanNew.includes('gemini') || cleanNew.includes('gpt-4') || cleanNew.includes('grok'),
+        weight: 85,
+      });
+    }
+
+    this.modelStats.delete(cleanDead);
+    this.ensureModelRecord(cleanNew);
+    return true;
   }
 
   private ensureModelRecord(modelId: string): InternalCircuitRecord {
@@ -380,7 +427,7 @@ class AlixLoadBalancer {
 
     if (normPrimary) baseIds.push(normPrimary);
     if (normFallback && !baseIds.includes(normFallback)) baseIds.push(normFallback);
-    for (const m of MODEL_CATALOG) {
+    for (const m of this.activeCatalog) {
       if (!baseIds.includes(m.id)) baseIds.push(m.id);
     }
 
@@ -428,7 +475,7 @@ class AlixLoadBalancer {
     healthy.sort((a, b) => {
       const score = (id: string) => {
         const rec = this.ensureModelRecord(id);
-        const meta = MODEL_CATALOG.find((m) => m.id === id);
+        const meta = this.activeCatalog.find((m) => m.id === id);
         const baseWeight = meta?.weight ?? 75;
         const adminBoost = id === normPrimary ? 25 : id === normFallback ? 12 : 0;
         const latencyPenalty = (rec.emaLatencyMs ?? 1500) / 250;
@@ -443,7 +490,7 @@ class AlixLoadBalancer {
   }
 
   public supportsJsonObject(modelId: string): boolean {
-    const meta = MODEL_CATALOG.find((m) => m.id === modelId);
+    const meta = this.activeCatalog.find((m) => m.id === modelId);
     if (meta) return meta.supportsJsonObject;
     return (
       modelId.includes('gemini') ||
@@ -594,7 +641,7 @@ class AlixLoadBalancer {
     const now = Date.now();
 
     const modelNodes: NodeHealthStats[] = Array.from(this.modelStats.entries()).map(([id, rec]) => {
-      const meta = MODEL_CATALOG.find((m) => m.id === id);
+      const meta = this.activeCatalog.find((m) => m.id === id);
       const state = this.getCircuitState(rec, now);
       return {
         id,

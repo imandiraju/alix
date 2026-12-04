@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { detectMaterialKind, extractDocumentContent } from '../services/documentExtractor.js';
 import { alixLoadBalancer } from '../services/loadBalancer.js';
+import { buildN8nWorkflowBlueprint } from '../services/n8nBridge.js';
 
 describe('ALIX Document Extractor & Load Balancer', () => {
   it('detects question banks vs narrative lecture notes accurately', () => {
@@ -120,5 +121,20 @@ describe('ALIX Document Extractor & Load Balancer', () => {
     assert.strictEqual(execCount, 1, 'Identical concurrent jobs must coalesce into 1 upstream call');
 
     alixLoadBalancer.resetCircuits(true);
+  });
+
+  it('hot-swaps deprecated models in live catalog and generates valid n8n workflow blueprint', () => {
+    const swapped = alixLoadBalancer.replaceCatalogModel('x-ai/grok-4.6', 'x-ai/grok-4.3');
+    assert.strictEqual(swapped, true);
+    const catalogIds = alixLoadBalancer.getCatalog().map((m) => m.id);
+    assert.ok(catalogIds.includes('x-ai/grok-4.3'));
+    assert.ok(!catalogIds.includes('x-ai/grok-4.6'));
+    // Restore original for isolation
+    alixLoadBalancer.replaceCatalogModel('x-ai/grok-4.3', 'x-ai/grok-4.6');
+
+    const blueprint = buildN8nWorkflowBlueprint('https://alix-realtime.onrender.com', 'test-secret-123');
+    assert.strictEqual(blueprint.nodes.length, 4);
+    assert.ok(JSON.stringify(blueprint).includes('https://alix-realtime.onrender.com/api/n8n/sync-models'));
+    assert.ok(JSON.stringify(blueprint).includes('test-secret-123'));
   });
 });

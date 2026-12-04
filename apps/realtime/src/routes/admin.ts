@@ -6,6 +6,16 @@ import { Quiz } from '../models/Quiz.js';
 import { GameSessionModel } from '../models/GameSession.js';
 import { alixLoadBalancer, LoadBalancerStrategy, normalizeModelSlug } from '../services/loadBalancer.js';
 import { resolvePlatformAiGatewayConfig } from '../services/aiConfigHelper.js';
+import { getHealingStatus, syncAndHealModels } from '../services/modelAutoHealer.js';
+import {
+  ALL_N8N_EVENTS,
+  buildN8nWorkflowBlueprint,
+  dispatchN8nEvent,
+  generateN8nSecret,
+  getN8nDeliveryLogs,
+  getN8nSettings,
+  saveN8nSettings,
+} from '../services/n8nBridge.js';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'alix-edtech-secret-jwt-key-2026';
@@ -552,6 +562,138 @@ router.post('/load-balancer/reset', async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error('[Admin Load Balancer Reset Error]:', err);
     return res.status(500).json({ error: 'Failed to reset load balancer.' });
+  }
+});
+
+// ─── GET / POST /api/admin/auto-heal ──────────────────────────────────────────
+// Inspect self-healer state or trigger live OpenRouter registry verification & healing
+
+router.get('/auto-heal', async (req: Request, res: Response) => {
+  const admin = await requireAdminUser(req, res);
+  if (!admin) return;
+  return res.json({ success: true, autoHealer: getHealingStatus() });
+});
+
+router.post('/auto-heal', async (req: Request, res: Response) => {
+  try {
+    const admin = await requireAdminUser(req, res);
+    if (!admin) return;
+
+    const result = await syncAndHealModels('manual');
+    const gatewayCfg = await resolvePlatformAiGatewayConfig();
+
+    return res.json({
+      success: true,
+      message:
+        result.healed.length > 0
+          ? `Self-Healer replaced ${result.healed.length} deprecated model(s) against live registry.`
+          : `Verified all ${result.checkedCount} worker nodes against ${result.liveCatalogCount} live models — 100% healthy!`,
+      ...result,
+      autoHealer: getHealingStatus(),
+      telemetry: alixLoadBalancer.getTelemetry(gatewayCfg.keys),
+      primaryModel: gatewayCfg.primaryModel,
+      fallbackModel: gatewayCfg.fallbackModel,
+    });
+  } catch (err: any) {
+    console.error('[Admin Auto-Heal Error]:', err);
+    return res.status(502).json({ error: err?.message || 'Failed to sync with live model registry.' });
+  }
+});
+
+// ─── n8n Automation Bridge Routes (Admin Only) ────────────────────────────────
+
+router.get('/n8n', async (req: Request, res: Response) => {
+  try {
+    const admin = await requireAdminUser(req, res);
+    if (!admin) return;
+
+    let settings = await getN8nSettings();
+    if (!settings.secretToken) {
+      settings = await saveN8nSettings({ secretToken: generateN8nSecret() }, admin.email);
+    }
+
+    return res.json({
+      success: true,
+      settings,
+      availableEvents: ALL_N8N_EVENTS,
+      deliveryLogs: getN8nDeliveryLogs(),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load n8n settings.' });
+  }
+});
+
+router.post('/n8n', async (req: Request, res: Response) => {
+  try {
+    const admin = await requireAdminUser(req, res);
+    if (!admin) return;
+
+    const { enabled, webhookUrl, subscribedEvents, regenerateSecret } = req.body || {};
+    const updated = await saveN8nSettings(
+      {
+        enabled: typeof enabled === 'boolean' ? enabled : undefined,
+        webhookUrl: typeof webhookUrl === 'string' ? webhookUrl : undefined,
+        subscribedEvents: Array.isArray(subscribedEvents) ? subscribedEvents : undefined,
+        secretToken: regenerateSecret ? generateN8nSecret() : undefined,
+      },
+      `${admin.name} (${admin.email})`
+    );
+
+    return res.json({
+      success: true,
+      message: 'n8n workflow automation settings saved to MongoDB.',
+      settings: updated,
+      deliveryLogs: getN8nDeliveryLogs(),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to save n8n settings.' });
+  }
+});
+
+router.post('/n8n/test', async (req: Request, res: Response) => {
+  try {
+    const admin = await requireAdminUser(req, res);
+    if (!admin) return;
+
+    const { webhookUrl } = req.body || {};
+    if (typeof webhookUrl === 'string' && webhookUrl.trim()) {
+      await saveN8nSettings({ webhookUrl: webhookUrl.trim() }, admin.email);
+    }
+
+    const log = await dispatchN8nEvent(
+      'test.ping',
+      {
+        message: 'ALIX Platform Admin webhook test ping successful',
+        triggeredBy: admin.email,
+      },
+      true
+    );
+
+    return res.status(log.status === 'delivered' ? 200 : 400).json({
+      success: log.status === 'delivered',
+      log,
+      deliveryLogs: getN8nDeliveryLogs(),
+      error: log.error,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to test n8n webhook.' });
+  }
+});
+
+router.get('/n8n/blueprint', async (req: Request, res: Response) => {
+  try {
+    const admin = await requireAdminUser(req, res);
+    if (!admin) return;
+
+    const settings = await getN8nSettings();
+    const hostProto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+    const hostName = req.get('host') || 'alix-realtime.onrender.com';
+    const baseUrl = `${hostProto}://${hostName}`;
+    const blueprint = buildN8nWorkflowBlueprint(baseUrl, settings.secretToken);
+
+    return res.json({ success: true, blueprint });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to generate n8n blueprint.' });
   }
 });
 

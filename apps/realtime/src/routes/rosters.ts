@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { Roster, IRosterStudent } from '../models/Roster.js';
 import { GameSessionModel } from '../models/GameSession.js';
+import { dispatchN8nEvent } from '../services/n8nBridge.js';
 
 const router = Router();
 
@@ -137,6 +138,14 @@ router.post('/', async (req: Request, res: Response) => {
     });
 
     await roster.save();
+
+    dispatchN8nEvent('roster.uploaded', {
+      rosterId: roster._id,
+      courseCode: roster.courseCode,
+      courseName: roster.courseName,
+      section: roster.section,
+      studentCount: roster.students.length,
+    }).catch(() => {});
 
     return res.status(201).json({
       success: true,

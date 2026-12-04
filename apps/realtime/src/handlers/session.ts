@@ -18,6 +18,7 @@ import { GameSessionManager } from '../engine/GameSession.js';
 import { calculateScore } from '../engine/ScoreCalculator.js';
 import { Quiz } from '../models/Quiz.js';
 import { GameSessionModel } from '../models/GameSession.js';
+import { dispatchN8nEvent } from '../services/n8nBridge.js';
 
 type IOServer = Server<ClientToServerEvents, ServerToClientEvents>;
 type IOSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
@@ -1385,6 +1386,17 @@ export function registerSessionHandlers(io: IOServer, socket: IOSocket): void {
 
     io.to(session.id).emit('game-ended', endPayload);
     io.to(session.code).emit('game-ended', endPayload);
+
+    dispatchN8nEvent('session.completed', {
+      pin: session.code,
+      quizTitle: session.quiz?.title || 'Live Quiz Session',
+      gameMode: session.gameMode,
+      totalPlayers: players.length,
+      totalQuestions: endPayload.sessionSummary.totalQuestions,
+      averageScore: endPayload.sessionSummary.averageScore,
+      highestScore: endPayload.sessionSummary.highestScore,
+      topLeaderboard: leaderboard.slice(0, 10),
+    }).catch(() => {});
 
     console.log(`[ALIX] Game ended: ${session.code}`);
   });
