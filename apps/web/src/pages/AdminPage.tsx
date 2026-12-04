@@ -37,8 +37,8 @@ export const AdminPage: React.FC = () => {
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [apiKeysPoolInput, setApiKeysPoolInput] = useState('');
   const [showKey, setShowKey] = useState(false);
-  const [primaryModel, setPrimaryModel] = useState('google/gemini-2.0-flash-001');
-  const [fallbackModel, setFallbackModel] = useState('x-ai/grok-3-mini-beta');
+  const [primaryModel, setPrimaryModel] = useState('google/gemini-2.5-flash-lite');
+  const [fallbackModel, setFallbackModel] = useState('openai/gpt-4o-mini');
 
   // Load Balancer state
   const [lbTelemetry, setLbTelemetry] = useState<any>(null);
@@ -384,7 +384,7 @@ export const AdminPage: React.FC = () => {
                 <ShieldCheck className="w-4 h-4 text-cyan-300" />
                 <span>RKGlobal EdTech • System Administration</span>
               </div>
-              <h1 className="text-2xl sm:text-3xl font-heading font-black tracking-tight">
+              <h1 className="text-2xl sm:text-3xl font-heading font-black tracking-tight text-white">
                 Platform Admin & AI Gateway Settings
               </h1>
               <p className="text-sm text-slate-300 max-w-2xl leading-relaxed">
@@ -607,11 +607,11 @@ export const AdminPage: React.FC = () => {
                     onChange={(e) => setPrimaryModel(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 outline-none focus:border-indigo-600 cursor-pointer"
                   >
-                    <option value="google/gemini-2.0-flash-001">ALIX Ultra-Fast Production Engine (Recommended)</option>
-                    <option value="google/gemini-2.5-flash">ALIX High-Precision Neural Engine</option>
-                    <option value="x-ai/grok-3-mini-beta">ALIX Precision Reasoning Engine</option>
+                    <option value="google/gemini-2.5-flash-lite">ALIX Ultra-Fast Inference Engine (Recommended)</option>
+                    <option value="google/gemini-3.5-flash">ALIX High-Precision Neural Engine</option>
                     <option value="openai/gpt-4o-mini">ALIX Comprehensive Curriculum Engine</option>
-                    <option value="anthropic/claude-3.5-sonnet">ALIX Deep Pedagogical Synthesis Engine</option>
+                    <option value="x-ai/grok-4.6">ALIX Precision Reasoning Engine</option>
+                    <option value="anthropic/claude-haiku-5.5">ALIX Deep Pedagogical Synthesis Engine</option>
                   </select>
                 </div>
 
@@ -624,11 +624,11 @@ export const AdminPage: React.FC = () => {
                     onChange={(e) => setFallbackModel(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 outline-none focus:border-indigo-600 cursor-pointer"
                   >
-                    <option value="x-ai/grok-3-mini-beta">ALIX Precision Reasoning Engine</option>
-                    <option value="google/gemini-2.0-flash-001">ALIX Ultra-Fast Production Engine</option>
-                    <option value="deepseek/deepseek-chat-v3-0324:free">ALIX Adaptive Reasoning Engine</option>
-                    <option value="meta-llama/llama-3.3-70b-instruct:free">ALIX High-Capacity Backup Engine</option>
-                    <option value="qwen/qwen-2.5-72b-instruct:free">ALIX Multilingual Reasoning Engine</option>
+                    <option value="openai/gpt-4o-mini">ALIX Comprehensive Curriculum Engine</option>
+                    <option value="google/gemini-2.5-flash-lite">ALIX Ultra-Fast Inference Engine</option>
+                    <option value="deepseek/deepseek-chat-v3.1">ALIX Adaptive Reasoning Engine</option>
+                    <option value="google/gemma-4-31b-it:free">ALIX High-Capacity Backup Engine (Free Tier)</option>
+                    <option value="nvidia/nemotron-3.5-super-vl:free">ALIX Multilingual Reasoning Engine (Free Tier)</option>
                   </select>
                 </div>
               </div>
@@ -732,7 +732,7 @@ export const AdminPage: React.FC = () => {
 
             {/* Teacher Quick Launch */}
             <div className="bg-[#1E0B36] text-white p-6 rounded-3xl border border-purple-800/40 shadow-sm space-y-3">
-              <h3 className="font-heading font-black text-sm">
+              <h3 className="font-heading font-black text-sm text-white">
                 Ready to test AI Quiz Studio?
               </h3>
               <p className="text-xs text-purple-200 leading-relaxed">
@@ -866,6 +866,11 @@ export const AdminPage: React.FC = () => {
                       <td className="py-2.5 px-4">
                         <div className="font-bold text-slate-900">{node.brandName}</div>
                         <div className="text-[10px] font-mono text-slate-400">worker-node-{idx + 1}</div>
+                        {node.lastError && (
+                          <div className="text-[10px] font-mono text-rose-600 mt-0.5 truncate max-w-xs" title={node.lastError}>
+                            {node.lastError}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-4 uppercase text-[10px] font-black text-slate-600">
                         {node.tier}
@@ -885,7 +890,9 @@ export const AdminPage: React.FC = () => {
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 px-4 font-mono text-slate-700">{node.avgLatencyMs} ms</td>
+                      <td className="py-2.5 px-4 font-mono text-slate-700">
+                        {typeof node.avgLatencyMs === 'number' ? `${node.avgLatencyMs} ms` : '—'}
+                      </td>
                       <td className="py-2.5 px-4 text-right font-mono">
                         <span className="font-bold text-slate-900">{node.totalRequests}</span>{' '}
                         <span className="text-emerald-600">({node.successCount}</span> /{' '}

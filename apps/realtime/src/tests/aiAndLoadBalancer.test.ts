@@ -84,13 +84,13 @@ describe('ALIX Document Extractor & Load Balancer', () => {
     assert.notStrictEqual(first, second, 'Round-robin should rotate primary selected key');
 
     // Trip circuit breaker on a model with 429
-    alixLoadBalancer.beginAttempt('google/gemini-2.0-flash-001', keys[0]);
-    alixLoadBalancer.recordFailure('google/gemini-2.0-flash-001', keys[0], 429, 'Rate limit exceeded');
+    alixLoadBalancer.beginAttempt('google/gemini-2.5-flash-lite', keys[0]);
+    alixLoadBalancer.recordFailure('google/gemini-2.5-flash-lite', keys[0], 429, 'Rate limit exceeded');
 
-    const selectedModels = alixLoadBalancer.selectModelCandidates('google/gemini-2.0-flash-001');
+    const selectedModels = alixLoadBalancer.selectModelCandidates('google/gemini-2.5-flash-lite');
     assert.notStrictEqual(
       selectedModels[0],
-      'google/gemini-2.0-flash-001',
+      'google/gemini-2.5-flash-lite',
       'Circuit-broken model should be deprioritized behind healthy nodes'
     );
 
@@ -98,8 +98,9 @@ describe('ALIX Document Extractor & Load Balancer', () => {
       keys.map((k) => ({ key: k, source: 'pool' as const }))
     );
     assert.strictEqual(telemetry.keyPool.length, 3);
-    const trippedModel = telemetry.modelNodes.find((m) => m.id === 'google/gemini-2.0-flash-001');
+    const trippedModel = telemetry.modelNodes.find((m) => m.id === 'google/gemini-2.5-flash-lite');
     assert.strictEqual(trippedModel?.circuitState, 'open');
+    assert.strictEqual(trippedModel?.avgLatencyMs, null);
 
     // Coalesce concurrent requests
     let execCount = 0;

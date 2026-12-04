@@ -28,7 +28,7 @@ export interface NodeHealthStats {
   successCount: number;
   failureCount: number;
   consecutiveFailures: number;
-  avgLatencyMs: number;
+  avgLatencyMs: number | null;
   lastError?: string;
   lastUsedAt?: string;
 }
@@ -48,69 +48,76 @@ export interface KeySlotStats {
 
 // Legacy slug migration map so older Admin DB configs route cleanly to live OpenRouter models
 const LEGACY_MODEL_ALIASES: Record<string, string> = {
-  'x-ai/grok-beta': 'x-ai/grok-3-mini-beta',
-  'x-ai/grok-2-vision-1212': 'x-ai/grok-3-mini-beta',
-  'google/gemini-2.0-flash-exp:free': 'google/gemini-2.0-flash-001',
-  'google/gemini-flash-1.5': 'google/gemini-2.0-flash-001',
-  'google/gemini-flash-1.5-8b': 'google/gemini-2.0-flash-001',
+  'x-ai/grok-beta': 'x-ai/grok-4.6',
+  'x-ai/grok-2-vision-1212': 'x-ai/grok-4.6',
+  'x-ai/grok-3-mini-beta': 'x-ai/grok-4.6',
+  'google/gemini-2.0-flash-exp:free': 'google/gemini-2.5-flash-lite',
+  'google/gemini-2.0-flash-001': 'google/gemini-2.5-flash-lite',
+  'google/gemini-2.5-flash': 'google/gemini-3.5-flash',
+  'google/gemini-flash-1.5': 'google/gemini-2.5-flash-lite',
+  'google/gemini-flash-1.5-8b': 'google/gemini-2.5-flash-lite',
+  'anthropic/claude-3.5-sonnet': 'anthropic/claude-haiku-5.5',
+  'deepseek/deepseek-chat-v3-0324:free': 'deepseek/deepseek-chat-v3.1',
+  'meta-llama/llama-3.3-70b-instruct:free': 'google/gemma-4-31b-it:free',
+  'qwen/qwen-2.5-72b-instruct:free': 'nvidia/nemotron-3.5-super-vl:free',
 };
 
 export const MODEL_CATALOG: ModelNodeMeta[] = [
   {
-    id: 'google/gemini-2.0-flash-001',
+    id: 'google/gemini-2.5-flash-lite',
     brandName: 'ALIX Ultra-Fast Inference Engine',
     tier: 'primary',
     supportsJsonObject: true,
     weight: 100,
   },
   {
-    id: 'google/gemini-2.5-flash',
+    id: 'google/gemini-3.5-flash',
     brandName: 'ALIX High-Precision Neural Engine',
     tier: 'primary',
     supportsJsonObject: true,
     weight: 95,
   },
   {
-    id: 'x-ai/grok-3-mini-beta',
-    brandName: 'ALIX Precision Reasoning Engine',
-    tier: 'primary',
-    supportsJsonObject: true,
-    weight: 90,
-  },
-  {
     id: 'openai/gpt-4o-mini',
     brandName: 'ALIX Comprehensive Curriculum Engine',
-    tier: 'secondary',
+    tier: 'primary',
     supportsJsonObject: true,
-    weight: 85,
+    weight: 92,
   },
   {
-    id: 'anthropic/claude-3.5-sonnet',
+    id: 'x-ai/grok-4.6',
+    brandName: 'ALIX Precision Reasoning Engine',
+    tier: 'secondary',
+    supportsJsonObject: true,
+    weight: 88,
+  },
+  {
+    id: 'anthropic/claude-haiku-5.5',
     brandName: 'ALIX Deep Pedagogical Synthesis Engine',
+    tier: 'secondary',
+    supportsJsonObject: false,
+    weight: 84,
+  },
+  {
+    id: 'deepseek/deepseek-chat-v3.1',
+    brandName: 'ALIX Adaptive Reasoning Engine',
     tier: 'secondary',
     supportsJsonObject: false,
     weight: 80,
   },
   {
-    id: 'deepseek/deepseek-chat-v3-0324:free',
-    brandName: 'ALIX Adaptive Reasoning Engine',
+    id: 'google/gemma-4-31b-it:free',
+    brandName: 'ALIX High-Capacity Backup Engine',
     tier: 'failover',
     supportsJsonObject: false,
     weight: 70,
   },
   {
-    id: 'meta-llama/llama-3.3-70b-instruct:free',
-    brandName: 'ALIX High-Capacity Backup Engine',
-    tier: 'failover',
-    supportsJsonObject: false,
-    weight: 65,
-  },
-  {
-    id: 'qwen/qwen-2.5-72b-instruct:free',
+    id: 'nvidia/nemotron-3.5-super-vl:free',
     brandName: 'ALIX Multilingual Reasoning Engine',
     tier: 'failover',
     supportsJsonObject: false,
-    weight: 60,
+    weight: 65,
   },
 ];
 
@@ -150,7 +157,7 @@ interface InternalCircuitRecord {
   successCount: number;
   failureCount: number;
   consecutiveFailures: number;
-  emaLatencyMs: number;
+  emaLatencyMs: number | null;
   openUntilMs: number;
   lastError?: string;
   lastUsedAt?: number;
@@ -207,7 +214,7 @@ class AlixLoadBalancer {
         successCount: 0,
         failureCount: 0,
         consecutiveFailures: 0,
-        emaLatencyMs: 1800,
+        emaLatencyMs: null,
         openUntilMs: 0,
       };
       this.modelStats.set(modelId, rec);
@@ -224,7 +231,7 @@ class AlixLoadBalancer {
         successCount: 0,
         failureCount: 0,
         consecutiveFailures: 0,
-        emaLatencyMs: 1800,
+        emaLatencyMs: null,
         openUntilMs: 0,
       };
       this.keyStats.set(keyHash, rec);
@@ -355,7 +362,7 @@ class AlixLoadBalancer {
         if (ra.activeConnections !== rb.activeConnections) {
           return ra.activeConnections - rb.activeConnections;
         }
-        return ra.emaLatencyMs - rb.emaLatencyMs;
+        return (ra.emaLatencyMs ?? 1500) - (rb.emaLatencyMs ?? 1500);
       });
     }
 
@@ -412,7 +419,7 @@ class AlixLoadBalancer {
         if (ra.activeConnections !== rb.activeConnections) {
           return ra.activeConnections - rb.activeConnections;
         }
-        return ra.emaLatencyMs - rb.emaLatencyMs;
+        return (ra.emaLatencyMs ?? 1500) - (rb.emaLatencyMs ?? 1500);
       });
       return [...healthy, ...halfOpen, ...tripped];
     }
@@ -424,7 +431,7 @@ class AlixLoadBalancer {
         const meta = MODEL_CATALOG.find((m) => m.id === id);
         const baseWeight = meta?.weight ?? 75;
         const adminBoost = id === normPrimary ? 25 : id === normFallback ? 12 : 0;
-        const latencyPenalty = rec.emaLatencyMs / 250;
+        const latencyPenalty = (rec.emaLatencyMs ?? 1500) / 250;
         const loadPenalty = rec.activeConnections * 18;
         const failurePenalty = rec.consecutiveFailures * 30;
         return baseWeight + adminBoost - latencyPenalty - loadPenalty - failurePenalty;
@@ -469,14 +476,22 @@ class AlixLoadBalancer {
     mRec.successCount += 1;
     mRec.consecutiveFailures = 0;
     mRec.openUntilMs = 0;
-    mRec.emaLatencyMs = Math.round(mRec.emaLatencyMs * 0.7 + latencyMs * 0.3);
+    mRec.lastError = undefined;
+    mRec.emaLatencyMs =
+      mRec.emaLatencyMs === null
+        ? Math.round(latencyMs)
+        : Math.round(mRec.emaLatencyMs * 0.7 + latencyMs * 0.3);
 
     const kRec = this.ensureKeyRecord(this.hashKey(apiKey));
     kRec.activeConnections = Math.max(0, kRec.activeConnections - 1);
     kRec.successCount += 1;
     kRec.consecutiveFailures = 0;
     kRec.openUntilMs = 0;
-    kRec.emaLatencyMs = Math.round(kRec.emaLatencyMs * 0.7 + latencyMs * 0.3);
+    kRec.lastError = undefined;
+    kRec.emaLatencyMs =
+      kRec.emaLatencyMs === null
+        ? Math.round(latencyMs)
+        : Math.round(kRec.emaLatencyMs * 0.7 + latencyMs * 0.3);
   }
 
   public recordFailure(
@@ -593,7 +608,7 @@ class AlixLoadBalancer {
         successCount: rec.successCount,
         failureCount: rec.failureCount,
         consecutiveFailures: rec.consecutiveFailures,
-        avgLatencyMs: Math.round(rec.emaLatencyMs),
+        avgLatencyMs: rec.emaLatencyMs !== null ? Math.round(rec.emaLatencyMs) : null,
         lastError: rec.lastError,
         lastUsedAt: rec.lastUsedAt ? new Date(rec.lastUsedAt).toISOString() : undefined,
       };

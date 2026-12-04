@@ -25,21 +25,21 @@
     font-size: 1.625rem; /* 26px */
     font-weight: 700;
     line-height: 1.25;
-    color: #252525;
+    color: inherit;
   }
 
   h2 {
     font-size: 1.125rem; /* 18px */
     font-weight: 600;
     line-height: 1.35;
-    color: #252525;
+    color: inherit;
   }
 
   h3 {
     font-size: 1rem; /* 16px */
     font-weight: 600;
     line-height: 1.4;
-    color: #252525;
+    color: inherit;
   }
 
   /* Sharp focus rings */

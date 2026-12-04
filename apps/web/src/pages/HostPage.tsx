@@ -2166,7 +2166,7 @@ export const HostPage: React.FC = () => {
                   <Sparkles className="w-4 h-4 text-amber-300" />
                   <span>ALIX Mystery Vault Round</span>
                 </div>
-                <h2 className="text-3xl sm:text-5xl font-heading font-black tracking-tight drop-shadow-md">
+                <h2 className="text-3xl sm:text-5xl font-heading font-black tracking-tight drop-shadow-md text-white">
                   Choose Your Mystery Vault!
                 </h2>
                 <p className="text-sm sm:text-base text-white/80 max-w-xl mx-auto">

@@ -79,8 +79,8 @@ export async function resolvePlatformAiGatewayConfig(): Promise<ResolvedAiGatewa
 
   return {
     keys,
-    primaryModel: normalizeModelSlug(map.get('ai_primary_model') || 'google/gemini-2.0-flash-001'),
-    fallbackModel: normalizeModelSlug(map.get('ai_fallback_model') || 'x-ai/grok-3-mini-beta'),
+    primaryModel: normalizeModelSlug(map.get('ai_primary_model') || 'google/gemini-2.5-flash-lite'),
+    fallbackModel: normalizeModelSlug(map.get('ai_fallback_model') || 'openai/gpt-4o-mini'),
     lbStrategy,
     maxConcurrentAi,
   };
