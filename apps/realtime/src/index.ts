@@ -51,6 +51,13 @@ app.use('/api/ai', aiRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/n8n', n8nRouter);
 
+// Clean JSON 404 handler for all /api/* routes (never emit raw HTML)
+app.use('/api', (req, res) => {
+  res.status(404).json({
+    error: `API endpoint not found: ${req.method} ${req.originalUrl}`,
+  });
+});
+
 // ─── Socket.IO ──────────────────────────────────────────────────────────────
 
 const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {

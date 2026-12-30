@@ -52,6 +52,19 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const AUTH_STORAGE_KEY = 'alix_auth_teacher';
 const AUTH_TOKEN_KEY = 'alix_auth_token';
 
+async function safeParseJson(res: Response): Promise<any> {
+  const text = await res.text();
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    throw new AuthApiError(
+      res.status >= 500
+        ? 'Server is starting up or temporarily unavailable. Please try again in a few seconds.'
+        : `Unexpected server response (HTTP ${res.status}). Please refresh and try again.`
+    );
+  }
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<UserProfile | null>(() => {
     try {
@@ -108,7 +121,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       body: JSON.stringify({ email: cleanEmail, password }),
     });
 
-    const data = await res.json();
+    const data = await safeParseJson(res);
     if (res.ok && data.user) {
       setUser(data.user);
       localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(data.user));
@@ -135,7 +148,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       body: JSON.stringify({ email: cleanEmail, purpose, name }),
     });
 
-    const data = await res.json();
+    const data = await safeParseJson(res);
     if (res.ok && data.success) {
       return { success: true, code: '' };
     }
@@ -160,7 +173,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       body: JSON.stringify({ email: cleanEmail, code: cleanCode, purpose }),
     });
 
-    const data = await res.json();
+    const data = await safeParseJson(res);
     if (!res.ok) {
       throw new AuthApiError(data.error || 'Invalid or expired confirmation code.', data.code);
     }
@@ -189,7 +202,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }),
     });
 
-    const resData = await res.json();
+    const resData = await safeParseJson(res);
     if (res.ok && resData.user) {
       setUser(resData.user);
       localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(resData.user));

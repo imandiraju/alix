@@ -135,7 +135,26 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
         },
         body: JSON.stringify({ note: requestNote.trim() }),
       });
-      const data = await res.json();
+
+      const rawText = await res.text();
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = null;
+      }
+
+      if (!data) {
+        if (res.status === 404) {
+          throw new Error(
+            'The backend server has not deployed the latest update yet. Please deploy the latest commit on Render (alix-realtime) or click "Email rkalixadmin@gmail.com" below.'
+          );
+        }
+        throw new Error(
+          `Server returned an unexpected response (HTTP ${res.status}). Please retry in a moment or email rkalixadmin@gmail.com directly.`
+        );
+      }
+
       if (!res.ok) {
         throw new Error(data.error || 'Could not submit AI access request.');
       }
