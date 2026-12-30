@@ -26,6 +26,72 @@ type IOSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
 export const sessionManager = new GameSessionManager();
 const activeTimers = new Map<string, NodeJS.Timeout>();
 
+function resolveQuestionMeta(q: any) {
+  const rawQType = String(q?.questionType || q?.type || 'multiple_choice').toLowerCase();
+  const cIdx =
+    typeof q?.correctIndex === 'number'
+      ? q.correctIndex
+      : Array.isArray(q?.correctIndices) && q.correctIndices.length > 0
+      ? Number(q.correctIndices[0])
+      : !isNaN(Number(q?.correctAnswer))
+      ? Number(q.correctAnswer)
+      : 0;
+
+  const correctIndices: number[] =
+    Array.isArray(q?.correctIndices) && q.correctIndices.length > 0
+      ? Array.from(new Set(q.correctIndices.map(Number).filter((n: number) => !isNaN(n))))
+      : typeof q?.correctAnswer === 'string' && q.correctAnswer.includes(',')
+      ? Array.from(
+          new Set(
+            q.correctAnswer
+              .split(',')
+              .map((s: string) => Number(s.trim()))
+              .filter((n: number) => !isNaN(n))
+          )
+        )
+      : [cIdx];
+
+  const isPoll = rawQType === 'poll';
+  const isMulti =
+    !isPoll &&
+    (rawQType === 'multi_select' ||
+      rawQType === 'multiple_select' ||
+      Boolean(q?.allowMultiple) ||
+      correctIndices.length > 1);
+  const isTrueFalse = !isPoll && !isMulti && rawQType === 'true_false';
+
+  const type = isPoll
+    ? QuestionType.POLL
+    : isTrueFalse
+    ? QuestionType.TRUE_FALSE
+    : isMulti
+    ? QuestionType.MULTI_SELECT
+    : QuestionType.MULTIPLE_CHOICE;
+
+  const questionType = isPoll
+    ? 'poll'
+    : isTrueFalse
+    ? 'true_false'
+    : isMulti
+    ? 'multi_select'
+    : 'multiple_choice';
+
+  return {
+    type,
+    questionType,
+    isMulti,
+    isPoll,
+    isTrueFalse,
+    correctIndex: correctIndices[0] ?? cIdx,
+    correctIndices,
+    correctAnswer: isMulti
+      ? correctIndices.map(String).sort().join(',')
+      : isPoll
+      ? 'poll'
+      : String(correctIndices[0] ?? cIdx),
+  };
+}
+
 function adaptQuestionsToSharedQuiz(rawQuestions: any[]): any[] {
   if (!Array.isArray(rawQuestions) || rawQuestions.length === 0) return [];
   return rawQuestions.map((q: any, idx: number) => {
@@ -36,39 +102,30 @@ function adaptQuestionsToSharedQuiz(rawQuestions: any[]): any[] {
       return txt !== undefined && String(txt).trim().length > 0;
     });
     const finalOpts = nonBlankOpts.length >= 2 ? nonBlankOpts : rawOpts;
-
-    const rawQType = (q.type || 'multiple_choice').toLowerCase();
-    const isMulti = rawQType === 'multi_select' || rawQType === 'multiple_select';
-    const isPoll = rawQType === 'poll';
-    const isTrueFalse = rawQType === 'true_false';
-
-    const correctIndices: number[] = Array.isArray(q.correctIndices) && q.correctIndices.length > 0
-      ? q.correctIndices
-      : [typeof q.correctIndex === 'number' ? q.correctIndex : 0];
+    const meta = resolveQuestionMeta(q);
 
     return {
       id: q.id || `q-${idx + 1}`,
       text: q.text || `Question ${idx + 1}`,
-      type: isPoll
-        ? QuestionType.POLL
-        : isTrueFalse
-        ? QuestionType.TRUE_FALSE
-        : isMulti
-        ? QuestionType.MULTI_SELECT
-        : QuestionType.MULTIPLE_CHOICE,
-      questionType: rawQType,
+      type: meta.type,
+      questionType: meta.questionType,
+      allowMultiple: meta.isMulti,
+      image: q.image || q.mediaUrl || '',
+      mediaUrl: q.mediaUrl || q.image || '',
+      explanation: q.explanation || '',
       options: finalOpts.map((opt: any, optIdx: number) => {
         const label = typeof opt === 'string' ? opt : (opt?.text || `Option ${optIdx + 1}`);
         return {
           id: optIdx.toString(),
           text: label,
-          isCorrect: isPoll ? true : correctIndices.includes(optIdx),
+          isCorrect: meta.isPoll ? true : meta.correctIndices.includes(optIdx),
         };
       }),
-      correctAnswer: isMulti ? correctIndices.map(String).sort().join(',') : isPoll ? 'poll' : (q.correctIndex ?? 0).toString(),
-      correctIndices,
+      correctAnswer: meta.correctAnswer,
+      correctIndex: meta.correctIndex,
+      correctIndices: meta.correctIndices,
       timeLimit: Number(q.timeLimit) || 30,
-      points: isPoll ? 0 : (Number(q.points) || 1000),
+      points: meta.isPoll ? 0 : (Number(q.points) || 1000),
     };
   });
 }
@@ -483,19 +540,28 @@ export function registerSessionHandlers(io: IOServer, socket: IOSocket): void {
           ? Math.max(0, (activeQ.timeLimit || 30) - Math.floor((Date.now() - (session as any).questionStartedAt) / 1000))
           : (activeQ.timeLimit || 30);
 
+        const activeMeta = resolveQuestionMeta(activeQ);
         socket.emit('question-started', {
           question: {
             id: activeQ.id,
             text: activeQ.text,
-            type: activeQ.type,
-            options: activeQ.options,
+            type: activeMeta.type,
+            questionType: activeMeta.questionType,
+            allowMultiple: activeMeta.isMulti,
+            options: (activeQ.options || []).map((o: any, oIdx: number) => ({
+              id: o?.id ?? oIdx.toString(),
+              text: typeof o === 'string' ? o : (o?.text || `Option ${oIdx + 1}`),
+            })),
             timeLimit: activeQ.timeLimit,
             points: activeQ.points,
+            image: (activeQ as any).image || (activeQ as any).mediaUrl,
+            mediaUrl: (activeQ as any).mediaUrl || (activeQ as any).image,
             explanation: activeQ.explanation,
           },
           questionIndex: session.currentQuestionIndex,
           totalQuestions: session.quiz.questions.length,
           timeLimit: activeQ.timeLimit,
+          remaining: remainingSeconds,
           colorOnly: Boolean((session as any).colorOnlyButtons),
         } as any);
         socket.emit('timer-tick', {
@@ -779,7 +845,7 @@ export function registerSessionHandlers(io: IOServer, socket: IOSocket): void {
     const revealPayload = {
       questionIndex: session.currentQuestionIndex,
       correctIndex: cIdx,
-      correctAnswer: cIdx.toString(),
+      correctAnswer: cIndices.length > 1 ? cIndices.map(String).sort().join(',') : cIdx.toString(),
       correctIndices: cIndices,
       isVaultDue,
       mysteryVaultSettings: session.mysteryVault,
@@ -853,30 +919,27 @@ export function registerSessionHandlers(io: IOServer, socket: IOSocket): void {
       });
       const finalOpts = nonBlank.length >= 2 ? nonBlank : rawOpts;
 
-      const cIdx = typeof incomingQ.correctIndex === 'number'
-        ? incomingQ.correctIndex
-        : Array.isArray(incomingQ.correctIndices) && incomingQ.correctIndices.length > 0
-        ? incomingQ.correctIndices[0]
-        : 0;
-
-      const cIndices = Array.isArray(incomingQ.correctIndices) && incomingQ.correctIndices.length > 0
-        ? incomingQ.correctIndices
-        : [cIdx];
+      const incomingMeta = resolveQuestionMeta(incomingQ);
+      const cIdx = incomingMeta.correctIndex;
+      const cIndices = incomingMeta.correctIndices;
 
       session.quiz.questions[qIdx] = {
         id: incomingQ.id || `q-${qIdx + 1}`,
         text: incomingQ.text,
-        type: incomingQ.type,
-        questionType: incomingQ.questionType || incomingQ.type,
+        type: incomingMeta.type,
+        questionType: incomingMeta.questionType,
+        allowMultiple: incomingMeta.isMulti,
+        image: incomingQ.image || incomingQ.mediaUrl || '',
+        mediaUrl: incomingQ.mediaUrl || incomingQ.image || '',
         options: finalOpts.map((opt: any, oIdx: number) => {
           const label = typeof opt === 'string' ? opt : (opt?.text || `Option ${oIdx + 1}`);
-          return { id: oIdx.toString(), text: label, isCorrect: cIndices.includes(oIdx) };
+          return { id: oIdx.toString(), text: label, isCorrect: incomingMeta.isPoll ? true : cIndices.includes(oIdx) };
         }),
         correctIndex: cIdx,
         correctIndices: cIndices,
-        correctAnswer: cIdx.toString(),
+        correctAnswer: incomingMeta.correctAnswer,
         timeLimit,
-        points: Number(incomingQ.points) || 1000,
+        points: incomingMeta.isPoll ? 0 : (Number(incomingQ.points) || 1000),
       } as any;
     }
     (session as any).questionRemaining = timeLimit;
@@ -887,18 +950,23 @@ export function registerSessionHandlers(io: IOServer, socket: IOSocket): void {
       return txt !== undefined && String(txt).trim().length > 0;
     });
     const finalOpts = nonBlank.length >= 2 ? nonBlank : rawOpts;
+    const broadcastMeta = resolveQuestionMeta(incomingQ || session.quiz?.questions?.[qIdx]);
 
     const questionPayload = {
       question: {
         id: incomingQ?.id || `q-${qIdx + 1}`,
         text: incomingQ?.text || `Question ${qIdx + 1}`,
-        type: QuestionType.MULTIPLE_CHOICE,
+        type: broadcastMeta.type,
+        questionType: broadcastMeta.questionType,
+        allowMultiple: broadcastMeta.isMulti,
+        image: incomingQ?.image || incomingQ?.mediaUrl || '',
+        mediaUrl: incomingQ?.mediaUrl || incomingQ?.image || '',
         options: finalOpts.map((opt: any, oIdx: number) => {
           const label = typeof opt === 'string' ? opt : (opt?.text || `Option ${oIdx + 1}`);
           return { id: oIdx.toString(), text: label };
         }),
         timeLimit,
-        points: Number(incomingQ?.points) || 1000,
+        points: broadcastMeta.isPoll ? 0 : (Number(incomingQ?.points) || 1000),
       },
       questionIndex: qIdx,
       totalQuestions: payload.totalQuestions || session.quiz?.questions?.length || 1,
@@ -911,8 +979,8 @@ export function registerSessionHandlers(io: IOServer, socket: IOSocket): void {
       (session as any).colorOnlyButtons = Boolean(payload.colorOnly);
     }
 
-    io.to(session.id).emit('question-started', questionPayload);
-    io.to(session.code).emit('question-started', questionPayload);
+    io.to(session.id).emit('question-started', questionPayload as any);
+    io.to(session.code).emit('question-started', questionPayload as any);
   });
 
   // ─── Host Toggle Projector / Color-Only Mode ──────────────────────────
@@ -1144,22 +1212,19 @@ export function registerSessionHandlers(io: IOServer, socket: IOSocket): void {
     const currentQuestion = qById || session.quiz?.questions[session.currentQuestionIndex];
     if (!currentQuestion) return;
 
-    const isPoll = (currentQuestion as any).questionType === 'poll' || currentQuestion.type === QuestionType.POLL;
-    const isMulti = (currentQuestion as any).questionType === 'multi_select' || currentQuestion.type === QuestionType.MULTI_SELECT;
+    const qMeta = resolveQuestionMeta(currentQuestion);
+    const isPoll = qMeta.isPoll;
+    const isMulti = qMeta.isMulti;
 
     let correct = false;
     if (isPoll) {
       correct = true; // All poll responses are considered valid participation
     } else if (isMulti) {
       const submittedAnswers: string[] = Array.isArray(payload.answer)
-        ? (payload.answer as any[]).map(String)
+        ? (payload.answer as any[]).map((x) => String(x).trim()).filter(Boolean)
         : String(payload.answer).split(',').map((s) => s.trim()).filter(Boolean);
 
-      const expectedAnswers: string[] = Array.isArray((currentQuestion as any).correctIndices)
-        ? (currentQuestion as any).correctIndices.map(String)
-        : Array.isArray(currentQuestion.correctAnswer)
-        ? (currentQuestion.correctAnswer as any[]).map(String)
-        : String(currentQuestion.correctAnswer).split(',').map((s) => s.trim()).filter(Boolean);
+      const expectedAnswers: string[] = qMeta.correctIndices.map(String);
 
       const sortedSub = [...new Set(submittedAnswers)].sort();
       const sortedExp = [...new Set(expectedAnswers)].sort();
@@ -1489,13 +1554,21 @@ function sendNextQuestion(io: IOServer, sessionId: string): void {
   }
 
   const question = activeQuiz.questions[session.currentQuestionIndex];
+  const bMeta = resolveQuestionMeta(question);
 
   const questionPayload = {
     question: {
       id: question.id,
       text: question.text,
-      type: question.type,
-      options: question.options,
+      type: bMeta.type,
+      questionType: bMeta.questionType,
+      allowMultiple: bMeta.isMulti,
+      image: (question as any).image || (question as any).mediaUrl || '',
+      mediaUrl: (question as any).mediaUrl || (question as any).image || '',
+      options: (question.options || []).map((o: any, oIdx: number) => ({
+        id: o?.id ?? oIdx.toString(),
+        text: typeof o === 'string' ? o : (o?.text || `Option ${oIdx + 1}`),
+      })),
       timeLimit: question.timeLimit,
       points: question.points,
       explanation: question.explanation,
@@ -1509,10 +1582,10 @@ function sendNextQuestion(io: IOServer, sessionId: string): void {
   console.log(`[ALIX] Broadcasting question ${session.currentQuestionIndex + 1}/${activeQuiz.questions.length} ("${question.text}") to room PIN ${session.code}`);
 
   // Broadcast to both session UUID and session PIN rooms
-  io.to(session.id).emit('question-started', questionPayload);
-  io.to(session.code).emit('question-started', questionPayload);
+  io.to(session.id).emit('question-started', questionPayload as any);
+  io.to(session.code).emit('question-started', questionPayload as any);
   if (session.hostSocketId) {
-    io.to(session.hostSocketId).emit('question-started', questionPayload);
+    io.to(session.hostSocketId).emit('question-started', questionPayload as any);
   }
 
   // Start countdown timer

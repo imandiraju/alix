@@ -43,6 +43,7 @@ interface ActiveQuestion {
   id?: string;
   type?: string;
   questionType?: string;
+  allowMultiple?: boolean;
   index: number;
   total: number;
   text: string;
@@ -216,10 +217,19 @@ export const PlayPage: React.FC = () => {
       const validOpts = rawOpts.filter((t: string) => t && t.trim().length > 0);
       const finalOpts = validOpts.length >= 2 ? validOpts : rawOpts;
 
+      const rawLocalType = String(q.questionType || q.type || 'multiple_choice').toLowerCase();
+      const localMulti =
+        rawLocalType !== 'poll' &&
+        (rawLocalType === 'multi_select' ||
+          rawLocalType === 'multiple_select' ||
+          Boolean(q.allowMultiple) ||
+          (Array.isArray(q.correctIndices) && q.correctIndices.length > 1));
+
       setCurrentQuestion({
         id: q.id || `q-${idx + 1}`,
-        type: q.type,
-        questionType: q.questionType || q.type,
+        type: localMulti ? 'multi_select' : q.type,
+        questionType: localMulti ? 'multi_select' : (q.questionType || q.type),
+        allowMultiple: localMulti,
         index: idx + 1,
         total: questionsList.length || 1,
         text: q.text,
@@ -300,18 +310,41 @@ export const PlayPage: React.FC = () => {
             ? data.remaining
             : (data.timeLimit || 30);
 
+          // Cross-reference preloaded quiz definition strictly by question ID or exact prompt text
+          const preloadedMatch = quizQuestionsRef.current.find(
+            (pq: any) =>
+              (data.question.id && pq.id === data.question.id) ||
+              (pq.text && data.question.text && pq.text.trim() === data.question.text.trim())
+          );
+
+          const incomingRawType = String(data.question.questionType || data.question.type || '').toLowerCase();
+          const preloadedRawType = String(preloadedMatch?.questionType || preloadedMatch?.type || '').toLowerCase();
+          const isIncomingPoll = incomingRawType === 'poll' || preloadedRawType === 'poll';
+          const resolvedMulti =
+            !isIncomingPoll &&
+            (Boolean(data.question.allowMultiple) ||
+              incomingRawType === 'multi_select' ||
+              incomingRawType === 'multiple_select' ||
+              preloadedRawType === 'multi_select' ||
+              preloadedRawType === 'multiple_select' ||
+              (Array.isArray(data.question.correctIndices) && data.question.correctIndices.length > 1) ||
+              (Array.isArray(preloadedMatch?.correctIndices) && preloadedMatch.correctIndices.length > 1));
+
           setCurrentQuestion({
             id: data.question.id,
-            type: data.question.type,
-            questionType: data.question.questionType || data.question.type,
+            type: resolvedMulti ? 'multi_select' : (data.question.type || preloadedMatch?.type),
+            questionType: resolvedMulti
+              ? 'multi_select'
+              : (data.question.questionType || data.question.type || preloadedMatch?.type),
+            allowMultiple: resolvedMulti,
             index: qIdx + 1,
             total: data.totalQuestions || quizQuestionsRef.current.length || 1,
             text: data.question.text,
             options: finalOpts,
             timeLimit: data.timeLimit || 30,
             points: data.question.points || 1000,
-            image: data.question.image || data.question.mediaUrl,
-            mediaUrl: data.question.mediaUrl || data.question.image,
+            image: data.question.image || data.question.mediaUrl || preloadedMatch?.image || preloadedMatch?.mediaUrl,
+            mediaUrl: data.question.mediaUrl || data.question.image || preloadedMatch?.mediaUrl || preloadedMatch?.image,
           });
           setSecondsRemaining(remainingSeconds);
 
@@ -731,17 +764,15 @@ export const PlayPage: React.FC = () => {
     };
   });
 
+  const autoSubmitMultiRef = useRef<() => void>(() => {});
+
   // Real-time countdown timer when answering or submitted
   useEffect(() => {
     if (phase !== 'answering' && phase !== 'submitted') return;
     if (secondsRemaining <= 0) {
-      // Timer expired — but do NOT transition to 'score' here.
-      // The student stays on 'submitted' (or 'answering') until the host
-      // fires 'answers-revealed', which carries the correct answer and
-      // triggers the deferred answer-result with real points.
-      // If the student hasn't answered, lock them out of answering.
+      // Timer expired — auto-submit any checked multi-select answers before locking
       if (phase === 'answering') {
-        setPhase('submitted'); // lock input, show "Time's Up — waiting for results"
+        autoSubmitMultiRef.current();
       }
       return;
     }
@@ -762,13 +793,17 @@ export const PlayPage: React.FC = () => {
     }
   }, [phase, isLastAnswerCorrect, streak]);
 
-  const isMultiSelect =
-    (currentQuestion as any).type === 'MULTI_SELECT' ||
-    (currentQuestion as any).questionType === 'multi_select';
+  const normalizedQType = String(
+    (currentQuestion as any).questionType || (currentQuestion as any).type || ''
+  ).toLowerCase();
 
-  const isPoll =
-    (currentQuestion as any).type === 'POLL' ||
-    (currentQuestion as any).questionType === 'poll';
+  const isPoll = normalizedQType === 'poll';
+
+  const isMultiSelect =
+    !isPoll &&
+    (normalizedQType === 'multi_select' ||
+      normalizedQType === 'multiple_select' ||
+      Boolean(currentQuestion.allowMultiple));
 
   const activeSquadList = customTeams && customTeams.length > 0 ? customTeams : DEFAULT_SQUADS;
   const currentSquad = activeSquadList.find((s: any) => s.id === selectedTeamId) || activeSquadList[0];
@@ -842,6 +877,14 @@ export const PlayPage: React.FC = () => {
         timeMs: timeSpentMs,
       });
     } catch {}
+  };
+
+  autoSubmitMultiRef.current = () => {
+    if (isMultiSelect && selectedIndices.length > 0) {
+      handleSubmitMultiAnswer();
+    } else {
+      setPhase('submitted');
+    }
   };
 
   // Student selects a single option
@@ -1170,6 +1213,7 @@ export const PlayPage: React.FC = () => {
                   index={idx}
                   text={opt}
                   colorOnly={colorOnlyMode}
+                  multiSelect={isMultiSelect}
                   selected={isMultiSelect ? selectedIndices.includes(idx) : selectedIndex === idx}
                   disabled={isMultiSelect ? phase !== 'answering' : selectedIndex !== null}
                   onClick={() => {
@@ -1298,9 +1342,14 @@ export const PlayPage: React.FC = () => {
             : serverCorrectAnswer !== null && !isNaN(Number(serverCorrectAnswer))
             ? Number(serverCorrectAnswer)
             : -1;
-          const correctText = correctIdxNum >= 0 && currentQuestion.options[correctIdxNum]
-            ? currentQuestion.options[correctIdxNum]
-            : serverCorrectAnswer;
+          const correctText =
+            isMultiSelect && serverCorrectIndices.length > 0
+              ? serverCorrectIndices
+                  .map((ci) => currentQuestion.options[ci] || `Option ${ci + 1}`)
+                  .join(' & ')
+              : correctIdxNum >= 0 && currentQuestion.options[correctIdxNum]
+              ? currentQuestion.options[correctIdxNum]
+              : serverCorrectAnswer;
 
           const isMultiCorrect = isMultiSelect && (
             isLastAnswerCorrect || (

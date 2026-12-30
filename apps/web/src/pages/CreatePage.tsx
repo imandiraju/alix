@@ -120,8 +120,14 @@ export const CreatePage: React.FC = () => {
             setDescription(d.quiz.description || '');
             if (d.quiz.rosterId) setSelectedRosterId(d.quiz.rosterId);
             if (Array.isArray(d.quiz.questions) && d.quiz.questions.length > 0) {
-              setQuestions(d.quiz.questions);
-              setActiveQuestionId(d.quiz.questions[0].id || 'q-1');
+              const normalizedLoaded = d.quiz.questions.map((q: any) => {
+                const hasMultipleCorrect = Array.isArray(q.correctIndices) && q.correctIndices.length > 1;
+                return hasMultipleCorrect && q.type !== 'poll'
+                  ? { ...q, type: 'multi_select' }
+                  : q;
+              });
+              setQuestions(normalizedLoaded);
+              setActiveQuestionId(normalizedLoaded[0].id || 'q-1');
             }
           }
         })
@@ -432,6 +438,13 @@ export const CreatePage: React.FC = () => {
         : `${REALTIME_URL}/api/quizzes`;
       const method = isEditMode ? 'PUT' : 'POST';
 
+      const normalizedQuestions = questions.map((q) => {
+        const hasMultipleCorrect = Array.isArray(q.correctIndices) && q.correctIndices.length > 1;
+        return hasMultipleCorrect && q.type !== 'poll'
+          ? { ...q, type: 'multi_select' as const }
+          : q;
+      });
+
       const res = await fetch(endpoint, {
         method,
         headers: { 'Content-Type': 'application/json' },
@@ -443,7 +456,7 @@ export const CreatePage: React.FC = () => {
           courseCode: courseCode.trim(),
           section: section.trim(),
           description: description.trim(),
-          questions,
+          questions: normalizedQuestions,
         }),
       });
 

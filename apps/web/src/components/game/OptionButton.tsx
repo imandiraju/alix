@@ -12,6 +12,7 @@ export interface OptionButtonProps {
   count?: number;
   percentage?: number;
   colorOnly?: boolean;
+  multiSelect?: boolean;
 }
 
 const OPTION_THEMES = [
@@ -61,6 +62,7 @@ export const OptionButton: React.FC<OptionButtonProps> = ({
   count = 0,
   percentage = 0,
   colorOnly = false,
+  multiSelect = false,
 }) => {
   const theme = OPTION_THEMES[index % OPTION_THEMES.length];
 
@@ -91,6 +93,17 @@ export const OptionButton: React.FC<OptionButtonProps> = ({
         <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center font-black text-3xl sm:text-4xl shadow-inner transition-transform group-hover:scale-110 bg-black/20 text-white">
           <span className="drop-shadow-md">{theme.shape}</span>
         </div>
+        {multiSelect && (
+          <div
+            className={`absolute top-3 right-3 w-7 h-7 rounded-lg border-2 flex items-center justify-center font-black text-sm transition-all ${
+              selected
+                ? 'bg-white border-white text-emerald-700 shadow-md scale-110'
+                : 'bg-black/25 border-white/60 text-transparent'
+            }`}
+          >
+            ✓
+          </div>
+        )}
       </button>
     );
   }
@@ -115,6 +128,20 @@ export const OptionButton: React.FC<OptionButtonProps> = ({
           {text}
         </span>
       </div>
+
+      {/* Multi-Select Checkbox Indicator */}
+      {multiSelect && !showDetails && (
+        <div
+          className={`w-7 h-7 rounded-lg border-2 flex items-center justify-center font-black text-sm shrink-0 ml-2 transition-all ${
+            selected
+              ? 'bg-white border-white text-emerald-700 shadow-md scale-110'
+              : 'bg-black/20 border-white/60 text-transparent'
+          }`}
+          aria-hidden="true"
+        >
+          ✓
+        </div>
+      )}
 
       {/* Host distribution metrics */}
       {showDetails && (

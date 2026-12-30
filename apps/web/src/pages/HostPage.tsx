@@ -582,6 +582,12 @@ export const HostPage: React.FC = () => {
       const targetCorrectIndex = typeof currentQ?.correctIndex === 'number'
         ? currentQ.correctIndex
         : (Array.isArray((currentQ as any)?.correctIndices) && (currentQ as any).correctIndices.length > 0 ? (currentQ as any).correctIndices[0] : 0);
+      const targetCorrectIndices: number[] =
+        Array.isArray((currentQ as any)?.correctIndices) && (currentQ as any).correctIndices.length > 0
+          ? (currentQ as any).correctIndices
+          : [targetCorrectIndex];
+      const rawType0 = String((currentQ as any)?.questionType || (currentQ as any)?.type || 'multiple_choice').toLowerCase();
+      const isMulti0 = rawType0 === 'multi_select' || rawType0 === 'multiple_select' || targetCorrectIndices.length > 1;
 
       (socket as any).emit('host-question-advance', {
         code: pin,
@@ -589,9 +595,12 @@ export const HostPage: React.FC = () => {
         timeLimit: currentQ.timeLimit || 30,
         question: {
           ...currentQ,
+          type: isMulti0 ? 'multi_select' : (currentQ as any)?.type || 'multiple_choice',
+          questionType: isMulti0 ? 'multi_select' : rawType0,
+          allowMultiple: isMulti0,
           correctIndex: targetCorrectIndex,
-          correctIndices: (currentQ as any)?.correctIndices || [targetCorrectIndex],
-          correctAnswer: targetCorrectIndex.toString(),
+          correctIndices: targetCorrectIndices,
+          correctAnswer: isMulti0 ? targetCorrectIndices.map(String).sort().join(',') : targetCorrectIndex.toString(),
         },
         totalQuestions: questions.length,
         colorOnly: colorOnlyMode,
@@ -623,6 +632,12 @@ export const HostPage: React.FC = () => {
         const nextCorrectIndex = typeof nextQ?.correctIndex === 'number'
           ? nextQ.correctIndex
           : (Array.isArray((nextQ as any)?.correctIndices) && (nextQ as any).correctIndices.length > 0 ? (nextQ as any).correctIndices[0] : 0);
+        const nextCorrectIndices: number[] =
+          Array.isArray((nextQ as any)?.correctIndices) && (nextQ as any).correctIndices.length > 0
+            ? (nextQ as any).correctIndices
+            : [nextCorrectIndex];
+        const rawNextType = String((nextQ as any)?.questionType || (nextQ as any)?.type || 'multiple_choice').toLowerCase();
+        const isNextMulti = rawNextType === 'multi_select' || rawNextType === 'multiple_select' || nextCorrectIndices.length > 1;
 
         (socket as any).emit('host-question-advance', {
           code: pin,
@@ -630,9 +645,12 @@ export const HostPage: React.FC = () => {
           timeLimit: nextTimeLimit,
           question: {
             ...nextQ,
+            type: isNextMulti ? 'multi_select' : (nextQ as any)?.type || 'multiple_choice',
+            questionType: isNextMulti ? 'multi_select' : rawNextType,
+            allowMultiple: isNextMulti,
             correctIndex: nextCorrectIndex,
-            correctIndices: (nextQ as any)?.correctIndices || [nextCorrectIndex],
-            correctAnswer: nextCorrectIndex.toString(),
+            correctIndices: nextCorrectIndices,
+            correctAnswer: isNextMulti ? nextCorrectIndices.map(String).sort().join(',') : nextCorrectIndex.toString(),
           },
           totalQuestions: questions.length,
           colorOnly: colorOnlyMode,
@@ -1791,7 +1809,8 @@ export const HostPage: React.FC = () => {
                   <span className="px-2.5 py-1 rounded-xl bg-[#F3F3F3] text-xs font-semibold text-[#626262]">
                     {subject}
                   </span>
-                  {((currentQ as any).type === 'multi_select' || (currentQ as any).questionType === 'multi_select') && (
+                  {(String((currentQ as any).type || (currentQ as any).questionType || '').toLowerCase() === 'multi_select' ||
+                    (Array.isArray((currentQ as any).correctIndices) && (currentQ as any).correctIndices.length > 1)) && (
                     <span className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-black uppercase tracking-wider animate-pulse">
                       ☑ Multi-Select: Choose all that apply
                     </span>
@@ -1866,11 +1885,12 @@ export const HostPage: React.FC = () => {
 
         {/* Stage 2: Response Distribution Breakdown */}
         {stage === 'chart' && (() => {
-          const isMulti = (currentQ as any).type === 'multi_select' || (currentQ as any).questionType === 'multi_select';
-          const isPoll = (currentQ as any).type === 'poll' || (currentQ as any).questionType === 'poll';
           const correctIndices: number[] = Array.isArray((currentQ as any).correctIndices) && (currentQ as any).correctIndices.length > 0
             ? (currentQ as any).correctIndices
             : [currentQ.correctIndex ?? 0];
+          const normChartType = String((currentQ as any).questionType || (currentQ as any).type || '').toLowerCase();
+          const isPoll = normChartType === 'poll';
+          const isMulti = !isPoll && (normChartType === 'multi_select' || normChartType === 'multiple_select' || correctIndices.length > 1);
 
           return (
             <div className="bg-white rounded-3xl border border-[#E5E5E5] p-6 sm:p-8 shadow-sm animate-scale-in">
