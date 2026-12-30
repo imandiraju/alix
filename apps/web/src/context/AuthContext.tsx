@@ -24,24 +24,40 @@ export interface VerifyOtpResult {
 export class AuthApiError extends Error {
   code?: string;
   retryAfter?: number;
+  remainingAttempts?: number;
 
-  constructor(message: string, code?: string, retryAfter?: number) {
+  constructor(message: string, code?: string, retryAfter?: number, remainingAttempts?: number) {
     super(message);
     this.name = 'AuthApiError';
     this.code = code;
     this.retryAfter = retryAfter;
+    this.remainingAttempts = remainingAttempts;
   }
+}
+
+export interface AuthSecurityPayload {
+  turnstileToken?: string | null;
+  website?: string;
 }
 
 export interface AuthContextType {
   user: UserProfile | null;
   isAuthenticated: boolean;
-  login: (email: string, password?: string) => Promise<boolean>;
-  sendOtp: (email: string, purpose: 'login' | 'register', name?: string) => Promise<{ success: boolean; code: string }>;
+  login: (email: string, password?: string, security?: AuthSecurityPayload) => Promise<boolean>;
+  sendOtp: (
+    email: string,
+    purpose: 'login' | 'register',
+    name?: string,
+    security?: AuthSecurityPayload
+  ) => Promise<{ success: boolean; code: string }>;
   verifyOtp: (email: string, code: string, purpose: 'login' | 'register') => Promise<VerifyOtpResult>;
   pendingOtpCode: string | null;
   register: (
-    data: Omit<UserProfile, 'id' | 'role' | 'avatarInitials'> & { password?: string; verificationToken?: string }
+    data: Omit<UserProfile, 'id' | 'role' | 'avatarInitials'> & {
+      password?: string;
+      verificationToken?: string;
+      website?: string;
+    }
   ) => Promise<boolean>;
   updateUser: (updatedUser: UserProfile, token?: string) => void;
   logout: () => void;
@@ -113,12 +129,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
   }, []);
 
-  const login = async (email: string, password?: string): Promise<boolean> => {
+  const login = async (
+    email: string,
+    password?: string,
+    security?: AuthSecurityPayload
+  ): Promise<boolean> => {
     const cleanEmail = email.toLowerCase().trim();
     const res = await fetch(`${REALTIME_URL}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: cleanEmail, password }),
+      body: JSON.stringify({
+        email: cleanEmail,
+        password,
+        turnstileToken: security?.turnstileToken || undefined,
+        website: security?.website || '',
+      }),
     });
 
     const data = await safeParseJson(res);
@@ -129,7 +154,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return true;
     }
 
-    throw new AuthApiError(data.error || 'Invalid email or password.', data.code);
+    throw new AuthApiError(
+      data.error || 'Invalid email or password.',
+      data.code,
+      data.retryAfter,
+      data.remainingAttempts
+    );
   };
 
   /**
@@ -139,13 +169,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const sendOtp = async (
     email: string,
     purpose: 'login' | 'register',
-    name?: string
+    name?: string,
+    security?: AuthSecurityPayload
   ): Promise<{ success: boolean; code: string }> => {
     const cleanEmail = email.toLowerCase().trim();
     const res = await fetch(`${REALTIME_URL}/api/auth/send-otp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: cleanEmail, purpose, name }),
+      body: JSON.stringify({
+        email: cleanEmail,
+        purpose,
+        name,
+        turnstileToken: security?.turnstileToken || undefined,
+        website: security?.website || '',
+      }),
     });
 
     const data = await safeParseJson(res);
@@ -191,7 +228,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const register = async (
-    data: Omit<UserProfile, 'id' | 'role' | 'avatarInitials'> & { password?: string; verificationToken?: string }
+    data: Omit<UserProfile, 'id' | 'role' | 'avatarInitials'> & {
+      password?: string;
+      verificationToken?: string;
+      website?: string;
+    }
   ): Promise<boolean> => {
     const res = await fetch(`${REALTIME_URL}/api/auth/register`, {
       method: 'POST',
@@ -210,7 +251,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return true;
     }
 
-    throw new AuthApiError(resData.error || 'Registration failed.', resData.code);
+    throw new AuthApiError(resData.error || 'Registration failed.', resData.code, resData.retryAfter);
   };
 
   const updateUser = (updatedUser: UserProfile, token?: string) => {

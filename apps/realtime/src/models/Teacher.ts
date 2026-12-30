@@ -14,6 +14,9 @@ export interface ITeacher extends Document {
   aiRequestStatus: AiRequestStatus;
   aiRequestedAt?: Date | null;
   aiRequestNote?: string;
+  failedLoginAttempts: number;
+  lockUntil?: Date | null;
+  lastFailedLoginAt?: Date | null;
   createdAt: Date;
 }
 
@@ -34,6 +37,9 @@ const TeacherSchema = new Schema<ITeacher>(
     },
     aiRequestedAt: { type: Date, default: null },
     aiRequestNote: { type: String, default: '', trim: true },
+    failedLoginAttempts: { type: Number, default: 0 },
+    lockUntil: { type: Date, default: null },
+    lastFailedLoginAt: { type: Date, default: null },
     createdAt: { type: Date, default: Date.now },
   },
   { timestamps: true }

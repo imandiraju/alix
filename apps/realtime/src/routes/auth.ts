@@ -11,11 +11,49 @@ import {
   isValidEmailSyntax,
   validateRegistrationEmail,
 } from '../services/disposableEmail.js';
+import {
+  checkAccountLockout,
+  clearFailedLoginAttempts,
+  createAuthRateLimiter,
+  formatLockoutMessage,
+  getPublicSecurityConfig,
+  recordFailedLoginAttempt,
+  validatePasswordStrength,
+  verifyHumanRequest,
+} from '../services/authSecurity.js';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'alix-edtech-secret-jwt-key-2026';
 const OTP_RESEND_COOLDOWN_MS = 25 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
+
+const loginRateLimiter = createAuthRateLimiter({
+  keyPrefix: 'auth-login',
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 15,
+  message: 'Too many login attempts from your network. Please wait a few minutes and try again.',
+});
+
+const sendOtpRateLimiter = createAuthRateLimiter({
+  keyPrefix: 'auth-send-otp',
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 8,
+  message: 'Too many verification code requests. Please wait a few minutes before requesting another code.',
+});
+
+const verifyOtpRateLimiter = createAuthRateLimiter({
+  keyPrefix: 'auth-verify-otp',
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 15,
+  message: 'Too many verification attempts. Please wait a few minutes and try again.',
+});
+
+const registerRateLimiter = createAuthRateLimiter({
+  keyPrefix: 'auth-register',
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 6,
+  message: 'Too many registration attempts from your network. Please try again later.',
+});
 
 function serializeTeacher(teacher: any) {
   return {
@@ -39,10 +77,24 @@ function serializeTeacher(teacher: any) {
   };
 }
 
+// ─── Public Security Configuration (Turnstile & Password Policy) ───────────────
+
+router.get('/security-config', (_req: Request, res: Response) => {
+  return res.json(getPublicSecurityConfig());
+});
+
 // ─── Dispatch OTP via Google Apps Script ───────────────────────────────────────
 
-router.post('/send-otp', async (req: Request, res: Response) => {
+router.post('/send-otp', sendOtpRateLimiter, async (req: Request, res: Response) => {
   try {
+    const humanCheck = await verifyHumanRequest(req);
+    if (!humanCheck.success) {
+      return res.status(403).json({
+        error: humanCheck.error,
+        code: humanCheck.code,
+      });
+    }
+
     const { email, name, purpose: rawPurpose } = req.body;
     if (!email || typeof email !== 'string') {
       return res.status(400).json({ error: 'Email address is required.' });
@@ -129,7 +181,7 @@ router.post('/send-otp', async (req: Request, res: Response) => {
 
 // ─── Verify OTP ───────────────────────────────────────────────────────────────
 
-router.post('/verify-otp', async (req: Request, res: Response) => {
+router.post('/verify-otp', verifyOtpRateLimiter, async (req: Request, res: Response) => {
   try {
     const { email, code, purpose: rawPurpose } = req.body;
     if (!email || !code) {
@@ -190,6 +242,9 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
         });
       }
 
+      // Verified OTP sign-in clears any temporary password lockout
+      await clearFailedLoginAttempts(cleanEmail, teacher);
+
       const token = jwt.sign(
         { id: teacher._id, email: teacher.email, role: teacher.role },
         JWT_SECRET,
@@ -231,8 +286,16 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
 
 // ─── Register Teacher ─────────────────────────────────────────────────────────
 
-router.post('/register', async (req: Request, res: Response) => {
+router.post('/register', registerRateLimiter, async (req: Request, res: Response) => {
   try {
+    // Reject obvious bot honeypot submissions
+    if (typeof req.body?.website === 'string' && req.body.website.trim().length > 0) {
+      return res.status(403).json({
+        error: 'Automated submission blocked. Please try again.',
+        code: 'BOT_VERIFICATION_FAILED',
+      });
+    }
+
     const { name, email, password, institution, department, subjects, verificationToken } = req.body;
 
     if (!name?.trim() || !email?.trim() || !password) {
@@ -248,8 +311,15 @@ router.post('/register', async (req: Request, res: Response) => {
       });
     }
 
-    if (typeof password !== 'string' || password.length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+    const passwordCheck = validatePasswordStrength(password, {
+      email: cleanEmail,
+      name: name.trim(),
+    });
+    if (!passwordCheck.valid) {
+      return res.status(400).json({
+        error: passwordCheck.error,
+        code: passwordCheck.code,
+      });
     }
 
     // Verify that this email passed OTP verification
@@ -317,8 +387,16 @@ router.post('/register', async (req: Request, res: Response) => {
 
 // ─── Login Teacher ────────────────────────────────────────────────────────────
 
-router.post('/login', async (req: Request, res: Response) => {
+router.post('/login', loginRateLimiter, async (req: Request, res: Response) => {
   try {
+    const humanCheck = await verifyHumanRequest(req);
+    if (!humanCheck.success) {
+      return res.status(403).json({
+        error: humanCheck.error,
+        code: humanCheck.code,
+      });
+    }
+
     const { email, password } = req.body;
 
     if (!email || !password) {
@@ -328,6 +406,17 @@ router.post('/login', async (req: Request, res: Response) => {
     const cleanEmail = email.toLowerCase().trim();
     if (!isValidEmailSyntax(cleanEmail)) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+
+    // Check in-memory brute-force lockout before processing credentials
+    const preLockout = checkAccountLockout(cleanEmail);
+    if (preLockout.locked) {
+      res.setHeader('Retry-After', String(preLockout.retryAfterSeconds));
+      return res.status(429).json({
+        error: preLockout.error,
+        code: 'ACCOUNT_LOCKED',
+        retryAfter: preLockout.retryAfterSeconds,
+      });
     }
 
     // Direct Platform Admin verification hook (rkalixadmin@gmail.com)
@@ -372,6 +461,8 @@ router.post('/login', async (req: Request, res: Response) => {
         }
       }
 
+      await clearFailedLoginAttempts(cleanEmail, admin);
+
       const token = jwt.sign(
         { id: admin._id, email: admin.email, role: 'admin' },
         JWT_SECRET,
@@ -398,10 +489,43 @@ router.post('/login', async (req: Request, res: Response) => {
       });
     }
 
+    // Check database-persisted account lockout
+    const dbLockout = checkAccountLockout(cleanEmail, teacher);
+    if (dbLockout.locked) {
+      res.setHeader('Retry-After', String(dbLockout.retryAfterSeconds));
+      return res.status(429).json({
+        error: dbLockout.error,
+        code: 'ACCOUNT_LOCKED',
+        retryAfter: dbLockout.retryAfterSeconds,
+      });
+    }
+
     const isMatch = await bcrypt.compare(password, teacher.passwordHash);
     if (!isMatch) {
-      return res.status(401).json({ error: 'Incorrect password. Please try again.' });
+      const outcome = await recordFailedLoginAttempt(cleanEmail, teacher);
+      if (outcome.locked) {
+        res.setHeader('Retry-After', String(outcome.retryAfterSeconds));
+        return res.status(429).json({
+          error: formatLockoutMessage(outcome.retryAfterSeconds),
+          code: 'ACCOUNT_LOCKED',
+          retryAfter: outcome.retryAfterSeconds,
+          remainingAttempts: 0,
+        });
+      }
+
+      const attemptHint =
+        outcome.remainingAttempts <= 2
+          ? ` ${outcome.remainingAttempts} ${outcome.remainingAttempts === 1 ? 'attempt' : 'attempts'} remaining before temporary lockout.`
+          : '';
+
+      return res.status(401).json({
+        error: `Incorrect password.${attemptHint || ' Please try again.'}`,
+        code: 'INVALID_CREDENTIALS',
+        remainingAttempts: outcome.remainingAttempts,
+      });
     }
+
+    await clearFailedLoginAttempts(cleanEmail, teacher);
 
     const token = jwt.sign(
       { id: teacher._id, email: teacher.email, role: teacher.role },

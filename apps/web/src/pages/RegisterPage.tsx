@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import AlixLogo from '../components/common/AlixLogo';
+import TurnstileWidget from '../components/common/TurnstileWidget';
 import { useAuth } from '../context/AuthContext';
+import { evaluatePasswordStrength, PASSWORD_MIN_LENGTH } from '../utils/passwordPolicy';
 import {
   Building2,
   Mail,
@@ -14,6 +16,7 @@ import {
   Eye,
   EyeOff,
   AlertCircle,
+  Check,
 } from 'lucide-react';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -36,6 +39,10 @@ export const RegisterPage: React.FC = () => {
   });
   const [showPassword, setShowPassword] = useState(false);
   const [agreeTerms, setAgreeTerms] = useState(false);
+  const [honeypot, setHoneypot] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileRequired, setTurnstileRequired] = useState(false);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const [stage, setStage] = useState<'details' | 'otp_verify'>('details');
   const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
@@ -43,6 +50,8 @@ export const RegisterPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+
+  const passwordStrength = evaluatePasswordStrength(formData.password, formData.email);
 
   // Redirect if already signed in
   useEffect(() => {
@@ -80,9 +89,9 @@ export const RegisterPage: React.FC = () => {
       setErrorCode('INVALID_EMAIL');
       return;
     }
-    if (formData.password.length < 6) {
-      setError('Password must be at least 6 characters long.');
-      setErrorCode(null);
+    if (!passwordStrength.valid) {
+      setError(passwordStrength.error || `Password must be at least ${PASSWORD_MIN_LENGTH} characters long.`);
+      setErrorCode('WEAK_PASSWORD');
       return;
     }
     if (!agreeTerms) {
@@ -90,11 +99,19 @@ export const RegisterPage: React.FC = () => {
       setErrorCode(null);
       return;
     }
+    if (turnstileRequired && !turnstileToken) {
+      setError('Please complete the Cloudflare security check to continue.');
+      setErrorCode('BOT_VERIFICATION_FAILED');
+      return;
+    }
 
     setIsLoading(true);
     clearError();
     try {
-      await sendOtp(trimmedEmail, 'register', trimmedName);
+      await sendOtp(trimmedEmail, 'register', trimmedName, {
+        turnstileToken,
+        website: honeypot,
+      });
       setOtpDigits(['', '', '', '', '', '']);
       setStage('otp_verify');
       setResendCooldown(30);
@@ -106,6 +123,7 @@ export const RegisterPage: React.FC = () => {
           ? DISPOSABLE_EMAIL_INLINE_MESSAGE
           : err.message || 'Could not send verification code.'
       );
+      setTurnstileResetKey((prev) => prev + 1);
       if (typeof err.retryAfter === 'number' && err.retryAfter > 0) {
         setResendCooldown(err.retryAfter);
       }
@@ -116,10 +134,20 @@ export const RegisterPage: React.FC = () => {
 
   const handleResendOtp = async () => {
     if (resendCooldown > 0 || isLoading) return;
+    if (turnstileRequired && !turnstileToken) {
+      setStage('details');
+      setError('Please complete the Cloudflare security check to resend your code.');
+      setErrorCode('BOT_VERIFICATION_FAILED');
+      setTurnstileResetKey((prev) => prev + 1);
+      return;
+    }
     setIsLoading(true);
     clearError();
     try {
-      await sendOtp(formData.email.trim(), 'register', formData.name.trim());
+      await sendOtp(formData.email.trim(), 'register', formData.name.trim(), {
+        turnstileToken,
+        website: honeypot,
+      });
       setOtpDigits(['', '', '', '', '', '']);
       setResendCooldown(30);
     } catch (err: any) {
@@ -130,6 +158,7 @@ export const RegisterPage: React.FC = () => {
           ? DISPOSABLE_EMAIL_INLINE_MESSAGE
           : err.message || 'Could not resend verification code.'
       );
+      setTurnstileResetKey((prev) => prev + 1);
       if (typeof err.retryAfter === 'number' && err.retryAfter > 0) {
         setResendCooldown(err.retryAfter);
       }
@@ -205,6 +234,7 @@ export const RegisterPage: React.FC = () => {
           institution: formData.institution.trim(),
           department: formData.department.trim(),
           verificationToken: result.verificationToken,
+          website: honeypot,
         });
         navigate('/dashboard', { replace: true });
       } else {
@@ -408,14 +438,15 @@ export const RegisterPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Password <span className="text-slate-400 font-normal">(min 6 chars)</span>
+                  <label htmlFor="reg-password" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Password <span className="text-slate-400 font-normal">(8+ chars)</span>
                   </label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                       <Lock className="w-4 h-4" />
                     </div>
                     <input
+                      id="reg-password"
                       type={showPassword ? 'text' : 'password'}
                       value={formData.password}
                       onChange={(e) => {
@@ -423,9 +454,14 @@ export const RegisterPage: React.FC = () => {
                         clearError();
                       }}
                       placeholder="••••••••"
-                      minLength={6}
+                      minLength={PASSWORD_MIN_LENGTH}
                       required
-                      className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#46178F] focus:ring-4 focus:ring-[#46178F]/10 text-sm text-slate-900 placeholder-slate-400 outline-none transition-all"
+                      aria-invalid={errorCode === 'WEAK_PASSWORD' || undefined}
+                      className={`w-full pl-9 pr-10 py-2.5 rounded-xl border text-sm text-slate-900 placeholder-slate-400 outline-none transition-all ${
+                        errorCode === 'WEAK_PASSWORD'
+                          ? 'border-rose-400 bg-rose-50/50 focus:bg-white focus:border-rose-500 focus:ring-4 focus:ring-rose-500/15'
+                          : 'border-slate-200 bg-slate-50 focus:bg-white focus:border-[#46178F] focus:ring-4 focus:ring-[#46178F]/10'
+                      }`}
                     />
                     <button
                       type="button"
@@ -438,6 +474,100 @@ export const RegisterPage: React.FC = () => {
                   </div>
                 </div>
               </div>
+
+              {/* Live Strong-Password Checklist */}
+              {(formData.password.length > 0 || errorCode === 'WEAK_PASSWORD') && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-slate-600">Password strength</span>
+                    <span
+                      className={`font-bold ${
+                        passwordStrength.label === 'Strong'
+                          ? 'text-emerald-600'
+                          : passwordStrength.label === 'Good'
+                          ? 'text-sky-600'
+                          : passwordStrength.label === 'Fair'
+                          ? 'text-amber-600'
+                          : 'text-rose-600'
+                      }`}
+                    >
+                      {passwordStrength.label}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5" aria-hidden="true">
+                    {[1, 2, 3, 4].map((bar) => {
+                      const activeBars =
+                        passwordStrength.label === 'Strong'
+                          ? 4
+                          : passwordStrength.label === 'Good'
+                          ? 3
+                          : passwordStrength.label === 'Fair'
+                          ? 2
+                          : formData.password.length > 0
+                          ? 1
+                          : 0;
+                      const barColor =
+                        passwordStrength.label === 'Strong'
+                          ? 'bg-emerald-500'
+                          : passwordStrength.label === 'Good'
+                          ? 'bg-sky-500'
+                          : passwordStrength.label === 'Fair'
+                          ? 'bg-amber-400'
+                          : 'bg-rose-400';
+                      return (
+                        <div
+                          key={bar}
+                          className={`h-1.5 rounded-full transition-colors ${
+                            bar <= activeBars ? barColor : 'bg-slate-200'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {[
+                      { ok: passwordStrength.minLength, label: '8+ chars' },
+                      { ok: passwordStrength.hasUpper, label: 'A–Z' },
+                      { ok: passwordStrength.hasLower, label: 'a–z' },
+                      { ok: passwordStrength.hasNumber, label: '0–9' },
+                      { ok: passwordStrength.hasSpecial, label: '!@#$' },
+                    ].map((rule) => (
+                      <span
+                        key={rule.label}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border transition-colors ${
+                          rule.ok
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                            : 'bg-white border-slate-200 text-slate-500'
+                        }`}
+                      >
+                        {rule.ok && <Check className="w-3 h-3" />}
+                        <span>{rule.label}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Invisible bot honeypot field */}
+              <div className="sr-only" aria-hidden="true">
+                <label htmlFor="reg-website">Website</label>
+                <input
+                  id="reg-website"
+                  type="text"
+                  name="website"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={honeypot}
+                  onChange={(e) => setHoneypot(e.target.value)}
+                />
+              </div>
+
+              <TurnstileWidget
+                action="register"
+                resetKey={turnstileResetKey}
+                onTokenChange={setTurnstileToken}
+                onRequirementChange={setTurnstileRequired}
+              />
 
               <div className="pt-1">
                 <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer">

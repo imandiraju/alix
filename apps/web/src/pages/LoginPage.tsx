@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import AlixLogo from '../components/common/AlixLogo';
+import TurnstileWidget from '../components/common/TurnstileWidget';
 import { useAuth } from '../context/AuthContext';
 import {
   Lock,
@@ -12,6 +13,7 @@ import {
   RotateCcw,
   Eye,
   EyeOff,
+  ShieldAlert,
 } from 'lucide-react';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -32,6 +34,11 @@ export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [honeypot, setHoneypot] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileRequired, setTurnstileRequired] = useState(false);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [lockoutSeconds, setLockoutSeconds] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
@@ -50,6 +57,19 @@ export const LoginPage: React.FC = () => {
     return () => window.clearTimeout(id);
   }, [resendCooldown]);
 
+  // Live brute-force lockout countdown timer
+  useEffect(() => {
+    if (lockoutSeconds <= 0) return;
+    const id = window.setTimeout(() => setLockoutSeconds((prev) => Math.max(0, prev - 1)), 1000);
+    return () => window.clearTimeout(id);
+  }, [lockoutSeconds]);
+
+  const formatCountdown = (totalSec: number) => {
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
+
   const clearError = () => {
     setError(null);
     setErrorCode(null);
@@ -64,16 +84,26 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
+    if (turnstileRequired && !turnstileToken) {
+      setError('Please complete the Cloudflare security check to continue.');
+      setErrorCode('BOT_VERIFICATION_FAILED');
+      return;
+    }
+
     setIsLoading(true);
     clearError();
     try {
-      await sendOtp(cleanedEmail, 'login');
+      await sendOtp(cleanedEmail, 'login', undefined, {
+        turnstileToken,
+        website: honeypot,
+      });
       setOtpDigits(['', '', '', '', '', '']);
       setOtpStep('verify');
       setResendCooldown(30);
     } catch (err: any) {
       setError(err.message || 'Failed to send code. Please retry.');
       setErrorCode(err.code || null);
+      setTurnstileResetKey((prev) => prev + 1);
       if (typeof err.retryAfter === 'number' && err.retryAfter > 0) {
         setResendCooldown(err.retryAfter);
       }
@@ -171,14 +201,34 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
+    if (lockoutSeconds > 0) {
+      return;
+    }
+    if (turnstileRequired && !turnstileToken) {
+      setError('Please complete the Cloudflare security check to continue.');
+      setErrorCode('BOT_VERIFICATION_FAILED');
+      return;
+    }
+
     setIsLoading(true);
     clearError();
     try {
-      await login(cleanedEmail, password);
+      await login(cleanedEmail, password, {
+        turnstileToken,
+        website: honeypot,
+      });
       navigate(redirectPath, { replace: true });
     } catch (err: any) {
       setError(err.message || 'Invalid credentials.');
       setErrorCode(err.code || null);
+      setTurnstileResetKey((prev) => prev + 1);
+      if (
+        (err.code === 'ACCOUNT_LOCKED' || err.code === 'RATE_LIMITED') &&
+        typeof err.retryAfter === 'number' &&
+        err.retryAfter > 0
+      ) {
+        setLockoutSeconds(err.retryAfter);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -186,9 +236,40 @@ export const LoginPage: React.FC = () => {
 
   const renderErrorBanner = () => {
     if (!error) return null;
+    const isLocked = errorCode === 'ACCOUNT_LOCKED' || errorCode === 'RATE_LIMITED';
     return (
-      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium text-center space-y-2">
-        <p>{error}</p>
+      <div
+        role="alert"
+        className={`p-3 rounded-xl border text-xs font-medium text-center space-y-2 ${
+          isLocked
+            ? 'bg-amber-50 border-amber-200 text-amber-900'
+            : 'bg-rose-50 border-rose-200 text-rose-700'
+        }`}
+      >
+        <div className="flex items-start justify-center gap-1.5">
+          {isLocked && <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />}
+          <p>{error}</p>
+        </div>
+        {isLocked && lockoutSeconds > 0 && (
+          <p className="text-[11px] font-mono font-bold text-amber-700 tabular-nums">
+            Try password again in {formatCountdown(lockoutSeconds)}
+          </p>
+        )}
+        {errorCode === 'ACCOUNT_LOCKED' && authMode === 'password' && (
+          <button
+            type="button"
+            onClick={() => {
+              setAuthMode('otp');
+              setOtpStep('request');
+              setTurnstileResetKey((prev) => prev + 1);
+              clearError();
+            }}
+            className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-[#46178F] hover:bg-[#3A127A] text-white font-bold text-xs transition-colors cursor-pointer"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>Sign in with Email OTP instead</span>
+          </button>
+        )}
         {errorCode === 'ACCOUNT_NOT_FOUND' && (
           <Link
             to={`/register?email=${encodeURIComponent(email.trim())}`}
@@ -314,6 +395,27 @@ export const LoginPage: React.FC = () => {
                       />
                     </div>
                   </div>
+
+                  {/* Invisible bot honeypot field */}
+                  <div className="sr-only" aria-hidden="true">
+                    <label htmlFor="otp-website">Website</label>
+                    <input
+                      id="otp-website"
+                      type="text"
+                      name="website"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={honeypot}
+                      onChange={(e) => setHoneypot(e.target.value)}
+                    />
+                  </div>
+
+                  <TurnstileWidget
+                    action="otp"
+                    resetKey={turnstileResetKey}
+                    onTokenChange={setTurnstileToken}
+                    onRequirementChange={setTurnstileRequired}
+                  />
 
                   {renderErrorBanner()}
 
@@ -465,16 +567,43 @@ export const LoginPage: React.FC = () => {
                 </div>
               </div>
 
-              {renderErrorBanner()}
+                  {/* Invisible bot honeypot field */}
+                  <div className="sr-only" aria-hidden="true">
+                    <label htmlFor="login-website">Website</label>
+                    <input
+                      id="login-website"
+                      type="text"
+                      name="website"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={honeypot}
+                      onChange={(e) => setHoneypot(e.target.value)}
+                    />
+                  </div>
 
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="w-full py-3.5 px-6 rounded-xl bg-[#46178F] hover:bg-[#3A127A] border-b-4 border-[#270A56] active:border-b-0 active:translate-y-1 text-white font-heading font-bold text-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                <span>{isLoading ? 'Signing in...' : 'Log in'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+                  <TurnstileWidget
+                    action="login"
+                    resetKey={turnstileResetKey}
+                    onTokenChange={setTurnstileToken}
+                    onRequirementChange={setTurnstileRequired}
+                  />
+
+                  {renderErrorBanner()}
+
+                  <button
+                    type="submit"
+                    disabled={isLoading || lockoutSeconds > 0}
+                    className="w-full py-3.5 px-6 rounded-xl bg-[#46178F] hover:bg-[#3A127A] border-b-4 border-[#270A56] active:border-b-0 active:translate-y-1 text-white font-heading font-bold text-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    <span>
+                      {lockoutSeconds > 0
+                        ? `Locked (${formatCountdown(lockoutSeconds)})`
+                        : isLoading
+                        ? 'Signing in...'
+                        : 'Log in'}
+                    </span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
             </form>
           )}
 

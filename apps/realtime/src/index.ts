@@ -22,6 +22,10 @@ import {
   getDisposableEmailStats,
   preloadDisposableEmailDatabase,
 } from './services/disposableEmail.js';
+import {
+  isTurnstileEnabled,
+  securityHeadersMiddleware,
+} from './services/authSecurity.js';
 
 dotenv.config();
 
@@ -38,6 +42,7 @@ connectDatabase();
 
 // ─── CORS & Body Parsers ────────────────────────────────────────────────────
 
+app.use(securityHeadersMiddleware);
 app.use(
   cors({
     origin: '*',
@@ -112,6 +117,11 @@ app.get('/health', (_req, res) => {
         listDate: stats.listDate,
       };
     })(),
+    botProtection: {
+      turnstileEnabled: isTurnstileEnabled(),
+      honeypotEnabled: true,
+      bruteForceLockoutEnabled: true,
+    },
     timestamp: new Date().toISOString(),
     uptime: Math.floor(process.uptime()),
   });
