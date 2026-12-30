@@ -64,6 +64,12 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
 
   const { user, updateUser } = useAuth();
   const [liveAiLicensed, setLiveAiLicensed] = useState<boolean | null>(null);
+  const [aiRequestStatus, setAiRequestStatus] = useState<'none' | 'pending' | 'approved' | 'declined'>(
+    user?.aiRequestStatus || 'none'
+  );
+  const [requestNote, setRequestNote] = useState('');
+  const [isRequestingAi, setIsRequestingAi] = useState(false);
+  const [requestFeedback, setRequestFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Sync latest educator entitlement directly from server on open
   useEffect(() => {
@@ -78,8 +84,18 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
       .then((data) => {
         if (data?.success && typeof data.aiEnabled === 'boolean') {
           setLiveAiLicensed(data.aiEnabled);
-          if (user && user.aiEnabled !== data.aiEnabled) {
-            updateUser({ ...user, aiEnabled: data.aiEnabled });
+          if (data.aiRequestStatus) {
+            setAiRequestStatus(data.aiRequestStatus);
+          }
+          if (
+            user &&
+            (user.aiEnabled !== data.aiEnabled || user.aiRequestStatus !== data.aiRequestStatus)
+          ) {
+            updateUser({
+              ...user,
+              aiEnabled: data.aiEnabled,
+              aiRequestStatus: data.aiRequestStatus || user.aiRequestStatus,
+            });
           }
         }
       })
@@ -90,14 +106,62 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
         })
           .then((res) => res.json())
           .then((d) => {
-            if (d?.user?.aiEnabled) {
-              setLiveAiLicensed(true);
-              if (user) updateUser({ ...user, aiEnabled: true });
+            if (d?.user) {
+              if (d.user.aiEnabled) setLiveAiLicensed(true);
+              if (d.user.aiRequestStatus) setAiRequestStatus(d.user.aiRequestStatus);
+              if (user) {
+                updateUser({
+                  ...user,
+                  aiEnabled: Boolean(d.user.aiEnabled),
+                  aiRequestStatus: d.user.aiRequestStatus,
+                });
+              }
             }
           })
           .catch(() => {});
       });
-  }, [isOpen, user]);
+  }, [isOpen]);
+
+  const handleRequestAiAccess = async () => {
+    setIsRequestingAi(true);
+    setRequestFeedback(null);
+    try {
+      const token = localStorage.getItem('alix_auth_token') || '';
+      const res = await fetch(`${REALTIME_URL}/api/ai/request-access`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ note: requestNote.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not submit AI access request.');
+      }
+
+      if (data.alreadyEnabled) {
+        setLiveAiLicensed(true);
+        setAiRequestStatus('approved');
+        if (user) updateUser({ ...user, aiEnabled: true, aiRequestStatus: 'approved' });
+        return;
+      }
+
+      setAiRequestStatus('pending');
+      if (user) updateUser({ ...user, aiRequestStatus: 'pending' });
+      setRequestFeedback({
+        type: 'success',
+        text: data.message || 'Your AI license request has been sent to rkalixadmin@gmail.com.',
+      });
+    } catch (err: any) {
+      setRequestFeedback({
+        type: 'error',
+        text: err.message || 'Failed to submit request. Please retry.',
+      });
+    } finally {
+      setIsRequestingAi(false);
+    }
+  };
 
   // Strictly enforce admin or licensed educator (no personal key bypass)
   const hasAiLicense = user?.role === 'admin' || user?.aiEnabled === true || liveAiLicensed === true;
@@ -345,25 +409,81 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
                 </div>
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-500 uppercase tracking-wider text-[11px]">Current Tier</span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-black text-[10px] uppercase border border-slate-300">
-                    Standard Free Tier
-                  </span>
+                  {aiRequestStatus === 'pending' ? (
+                    <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-black text-[10px] uppercase border border-amber-300">
+                      ⏳ Request Pending Approval
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-black text-[10px] uppercase border border-slate-300">
+                      Standard Free Tier
+                    </span>
+                  )}
                 </div>
               </div>
 
+              {/* Request Feedback Banner */}
+              {requestFeedback && (
+                <div
+                  className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center gap-2 text-left ${
+                    requestFeedback.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-700'
+                  }`}
+                >
+                  {requestFeedback.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  )}
+                  <span>{requestFeedback.text}</span>
+                </div>
+              )}
+
               {/* Instructions and Action Buttons */}
-              <div className="pt-2 space-y-4">
-                <p className="text-xs font-semibold text-slate-500 leading-relaxed">
-                  To enable unlimited AI question generation for your educator account, request license provisioning from your institution administrator.
-                </p>
+              <div className="pt-1 space-y-4">
+                {aiRequestStatus === 'pending' ? (
+                  <div className="p-4 rounded-2xl bg-purple-50 border border-purple-200 text-xs text-purple-950 space-y-1.5">
+                    <div className="font-heading font-black text-sm text-[#46178F] flex items-center justify-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                      <span>License Request Sent to Platform Admin</span>
+                    </div>
+                    <p className="text-slate-600 leading-relaxed">
+                      Your request has been sent to <strong className="font-mono text-slate-900">rkalixadmin@gmail.com</strong> and queued in the Admin Portal. Once approved, reopen AI Quiz Studio to start generating!
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="text-left">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                        Optional Note for Platform Admin (Course / Purpose)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={250}
+                        value={requestNote}
+                        onChange={(e) => setRequestNote(e.target.value)}
+                        placeholder="e.g. Teaching Data Structures (CSE201) this semester"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-[#46178F] focus:ring-2 focus:ring-[#46178F]/15"
+                      />
+                    </div>
+                    <p className="text-xs font-semibold text-slate-500 leading-relaxed">
+                      Click below to instantly send your AI activation request to <strong className="font-mono text-slate-800">rkalixadmin@gmail.com</strong>.
+                    </p>
+                  </>
+                )}
+
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-                  <a
-                    href={`mailto:alixadmin@gmail.com?subject=AI%20Quiz%20Studio%20License%20Activation%20Request%20-%20${encodeURIComponent(user?.email || '')}&body=Hello%20Platform%20Admin,%0A%0APlease%20enable%20Enterprise%20AI%20Quiz%20Studio%20for%20my%20educator%20profile%20(${encodeURIComponent(user?.email || '')}).%0A%0AThank%20you,%0A${encodeURIComponent(user?.name || 'Educator')}`}
-                    className="btn-tactile-primary w-full sm:w-auto"
-                  >
-                    <Mail className="w-4 h-4" />
-                    <span>Request License from Admin</span>
-                  </a>
+                  {aiRequestStatus !== 'pending' && (
+                    <button
+                      type="button"
+                      disabled={isRequestingAi}
+                      onClick={handleRequestAiAccess}
+                      className="btn-tactile-primary w-full sm:w-auto disabled:opacity-60"
+                    >
+                      <Mail className="w-4 h-4" />
+                      <span>{isRequestingAi ? 'Sending Request...' : 'Request License from Admin'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={onClose}
@@ -371,6 +491,16 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
                   >
                     Return to Creator Studio
                   </button>
+                </div>
+
+                <div className="text-[11px] text-slate-400">
+                  Need direct contact?{' '}
+                  <a
+                    href={`mailto:rkalixadmin@gmail.com?subject=AI%20Quiz%20Studio%20License%20Activation%20Request%20-%20${encodeURIComponent(user?.email || '')}&body=Hello%20Platform%20Admin,%0A%0APlease%20enable%20Enterprise%20AI%20Quiz%20Studio%20for%20my%20educator%20profile%20(${encodeURIComponent(user?.email || '')}).%0A%0AThank%20you,%0A${encodeURIComponent(user?.name || 'Educator')}`}
+                    className="text-[#46178F] font-bold hover:underline"
+                  >
+                    Email rkalixadmin@gmail.com
+                  </a>
                 </div>
               </div>
             </div>

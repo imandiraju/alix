@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { Teacher } from '../models/Teacher.js';
 import { OtpToken } from '../models/OtpToken.js';
-import { sendOtpEmail } from '../services/mailer.js';
+import { LEGACY_ADMIN_EMAIL, PLATFORM_ADMIN_EMAIL, sendOtpEmail } from '../services/mailer.js';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'alix-edtech-secret-jwt-key-2026';
@@ -21,6 +21,8 @@ function serializeTeacher(teacher: any) {
     subjects: teacher.subjects,
     role: teacher.role,
     aiEnabled: teacher.role === 'admin' ? true : Boolean(teacher.aiEnabled),
+    aiRequestStatus: teacher.aiRequestStatus || 'none',
+    aiRequestedAt: teacher.aiRequestedAt || null,
     avatarInitials: (teacher.name || 'ED')
       .trim()
       .split(/\s+/)
@@ -296,27 +298,40 @@ router.post('/login', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
 
-    // Direct Platform Admin verification hook
-    if (cleanEmail === 'alixadmin@gmail.com' && password === 'Ialix@123') {
-      let admin = await Teacher.findOne({ email: 'alixadmin@gmail.com' });
+    // Direct Platform Admin verification hook (rkalixadmin@gmail.com)
+    if (cleanEmail === PLATFORM_ADMIN_EMAIL && password === 'Ialix@123') {
+      let admin = await Teacher.findOne({ email: PLATFORM_ADMIN_EMAIL });
+
+      if (!admin && PLATFORM_ADMIN_EMAIL !== LEGACY_ADMIN_EMAIL) {
+        const legacy = await Teacher.findOne({ email: LEGACY_ADMIN_EMAIL });
+        if (legacy) {
+          legacy.email = PLATFORM_ADMIN_EMAIL;
+          legacy.role = 'admin';
+          legacy.aiEnabled = true;
+          await legacy.save();
+          admin = legacy;
+        }
+      }
 
       if (!admin) {
         const salt = await bcrypt.genSalt(10);
         const passwordHash = await bcrypt.hash('Ialix@123', salt);
         admin = new Teacher({
           name: 'Platform Administrator',
-          email: 'alixadmin@gmail.com',
+          email: PLATFORM_ADMIN_EMAIL,
           passwordHash,
           institution: 'RKGlobal EdTech Headquarters',
           department: 'Executive Governance',
           subjects: ['System Administration'],
           role: 'admin',
+          aiEnabled: true,
         });
         await admin.save();
       } else {
         const hasValidPass = await bcrypt.compare('Ialix@123', admin.passwordHash);
-        if (admin.role !== 'admin' || !hasValidPass) {
+        if (admin.role !== 'admin' || !admin.aiEnabled || !hasValidPass) {
           admin.role = 'admin';
+          admin.aiEnabled = true;
           if (!hasValidPass) {
             const salt = await bcrypt.genSalt(10);
             admin.passwordHash = await bcrypt.hash('Ialix@123', salt);

@@ -16,6 +16,7 @@ import {
   getN8nSettings,
   saveN8nSettings,
 } from '../services/n8nBridge.js';
+import { PLATFORM_ADMIN_EMAIL, sendAiLicenseApprovedEmail } from '../services/mailer.js';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'alix-edtech-secret-jwt-key-2026';
@@ -30,7 +31,7 @@ function maskSecretKey(key: string): string {
 }
 
 // ─── Middleware: Strict Platform Admin Guard ──────────────────────────────────
-// Only users with role === 'admin' (such as alixadmin@gmail.com) can access
+// Only users with role === 'admin' (such as rkalixadmin@gmail.com) can access
 
 async function requireAdminUser(req: Request, res: Response) {
   const authHeader = req.headers.authorization;
@@ -44,7 +45,7 @@ async function requireAdminUser(req: Request, res: Response) {
     const teacher = await Teacher.findById(decoded.id);
     if (!teacher || teacher.role !== 'admin') {
       res.status(403).json({
-        error: 'Forbidden: Access restricted to Platform Administrators (alixadmin@gmail.com). Teachers do not have administrative privileges.',
+        error: `Forbidden: Access restricted to Platform Administrators (${PLATFORM_ADMIN_EMAIL}). Teachers do not have administrative privileges.`,
       });
       return null;
     }
@@ -359,16 +360,27 @@ router.get('/teachers', async (req: Request, res: Response) => {
       .select('-passwordHash')
       .sort({ createdAt: -1 });
 
-    const list = teachers.map((t) => ({
-      id: t._id,
-      name: t.name,
-      email: t.email,
-      institution: t.institution,
-      department: t.department,
-      role: t.role,
-      aiEnabled: t.role === 'admin' ? true : Boolean(t.aiEnabled),
-      createdAt: t.createdAt,
-    }));
+    const list = teachers
+      .map((t) => ({
+        id: t._id,
+        name: t.name,
+        email: t.email,
+        institution: t.institution,
+        department: t.department,
+        role: t.role,
+        aiEnabled: t.role === 'admin' ? true : Boolean(t.aiEnabled),
+        aiRequestStatus: t.aiRequestStatus || 'none',
+        aiRequestedAt: t.aiRequestedAt || null,
+        aiRequestNote: t.aiRequestNote || '',
+        createdAt: t.createdAt,
+      }))
+      .sort((a, b) => {
+        // Bubble pending AI requests to the top so admin sees them immediately
+        const aPending = a.aiRequestStatus === 'pending' && !a.aiEnabled ? 1 : 0;
+        const bPending = b.aiRequestStatus === 'pending' && !b.aiEnabled ? 1 : 0;
+        if (bPending !== aPending) return bPending - aPending;
+        return 0;
+      });
 
     return res.json({ success: true, teachers: list });
   } catch (err: any) {
@@ -393,13 +405,24 @@ router.post('/teachers/:id/toggle-ai', async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Teacher profile not found.' });
     }
 
+    const wasPending = target.aiRequestStatus === 'pending';
     if (typeof enabled === 'boolean') {
       target.aiEnabled = enabled;
     } else {
       target.aiEnabled = !target.aiEnabled;
     }
 
+    if (target.aiEnabled) {
+      target.aiRequestStatus = 'approved';
+    } else if (wasPending) {
+      target.aiRequestStatus = 'declined';
+    }
+
     await target.save();
+
+    if (target.aiEnabled && wasPending) {
+      sendAiLicenseApprovedEmail(target.email, target.name).catch(() => {});
+    }
 
     return res.json({
       success: true,
@@ -409,11 +432,42 @@ router.post('/teachers/:id/toggle-ai', async (req: Request, res: Response) => {
         name: target.name,
         email: target.email,
         aiEnabled: target.aiEnabled,
+        aiRequestStatus: target.aiRequestStatus,
       },
     });
   } catch (err: any) {
     console.error('[Admin Toggle AI Error]:', err);
     return res.status(500).json({ error: 'Failed to update teacher AI access.' });
+  }
+});
+
+// ─── POST /api/admin/teachers/:id/dismiss-ai-request ──────────────────────────
+// Dismiss/decline a pending AI license request without enabling AI
+
+router.post('/teachers/:id/dismiss-ai-request', async (req: Request, res: Response) => {
+  try {
+    const admin = await requireAdminUser(req, res);
+    if (!admin) return;
+
+    const target = await Teacher.findById(req.params.id);
+    if (!target) {
+      return res.status(404).json({ error: 'Teacher profile not found.' });
+    }
+
+    target.aiRequestStatus = 'declined';
+    await target.save();
+
+    return res.json({
+      success: true,
+      message: `AI access request from ${target.name} has been dismissed.`,
+      teacher: {
+        id: target._id,
+        aiRequestStatus: target.aiRequestStatus,
+      },
+    });
+  } catch (err: any) {
+    console.error('[Admin Dismiss AI Request Error]:', err);
+    return res.status(500).json({ error: 'Failed to dismiss AI request.' });
   }
 });
 
@@ -430,7 +484,7 @@ router.post('/teachers/bulk-ai', async (req: Request, res: Response) => {
 
     await Teacher.updateMany(
       { role: { $ne: 'admin' } },
-      { $set: { aiEnabled: targetState } }
+      { $set: { aiEnabled: targetState, ...(targetState ? { aiRequestStatus: 'approved' } : {}) } }
     );
 
     return res.json({

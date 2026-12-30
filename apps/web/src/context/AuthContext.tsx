@@ -10,6 +10,8 @@ export interface UserProfile {
   subjects?: string[];
   role: 'teacher' | 'admin';
   aiEnabled?: boolean;
+  aiRequestStatus?: 'none' | 'pending' | 'approved' | 'declined';
+  aiRequestedAt?: string | null;
   avatarInitials: string;
 }
 

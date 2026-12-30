@@ -89,7 +89,7 @@ export const Navbar: React.FC = () => {
 
           {isAuthenticated && user ? (
             <>
-              {/* Admin Portal Button - Strictly for Platform Admin (alixadmin@gmail.com) */}
+              {/* Admin Portal Button - Strictly for Platform Admin (rkalixadmin@gmail.com) */}
               {user.role === 'admin' && (
                 <Link
                   to="/admin"

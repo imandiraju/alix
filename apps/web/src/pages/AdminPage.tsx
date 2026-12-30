@@ -167,10 +167,44 @@ export const AdminPage: React.FC = () => {
       const data = await res.json();
       if (res.ok && data.teacher) {
         setTeachers((prev) =>
-          prev.map((t) => (t.id === teacherId ? { ...t, aiEnabled: data.teacher.aiEnabled } : t))
+          prev.map((t) =>
+            t.id === teacherId
+              ? {
+                  ...t,
+                  aiEnabled: data.teacher.aiEnabled,
+                  aiRequestStatus: data.teacher.aiRequestStatus ?? t.aiRequestStatus,
+                }
+              : t
+          )
         );
       } else {
         alert(data.error || 'Failed to update teacher AI status.');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Network error.');
+    } finally {
+      setTogglingTeacherId(null);
+    }
+  };
+
+  const handleDismissAiRequest = async (teacherId: string) => {
+    setTogglingTeacherId(teacherId);
+    try {
+      const token = localStorage.getItem('alix_auth_token') || '';
+      const res = await fetch(`${REALTIME_URL}/api/admin/teachers/${teacherId}/dismiss-ai-request`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setTeachers((prev) =>
+          prev.map((t) => (t.id === teacherId ? { ...t, aiRequestStatus: 'declined' } : t))
+        );
+      } else {
+        alert(data.error || 'Failed to dismiss request.');
       }
     } catch (err: any) {
       alert(err.message || 'Network error.');
@@ -488,7 +522,7 @@ export const AdminPage: React.FC = () => {
             </div>
 
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-mono text-slate-700 max-w-sm mx-auto text-left space-y-1">
-              <div><strong>Authorized Account:</strong> alixadmin@gmail.com</div>
+              <div><strong>Authorized Account:</strong> rkalixadmin@gmail.com</div>
               <div><strong>Access Level:</strong> Platform Administrator (RKGlobal EdTech)</div>
             </div>
 
@@ -539,7 +573,7 @@ export const AdminPage: React.FC = () => {
             <div className="flex items-center gap-3">
               <div className="px-4 py-2 rounded-2xl bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-2 shadow-lg ring-2 ring-amber-300/50">
                 <Award className="w-4 h-4 text-slate-950 fill-current" />
-                <span>Verified Platform Admin (alixadmin@gmail.com)</span>
+                <span>Verified Platform Admin (rkalixadmin@gmail.com)</span>
               </div>
             </div>
           </div>
@@ -1269,6 +1303,74 @@ export const AdminPage: React.FC = () => {
 
         {/* ─── Educator AI Studio Licensing & Access Controls ──────────────────── */}
         <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-6">
+          {/* Pending AI Access Requests Queue */}
+          {teachers.some((t) => t.aiRequestStatus === 'pending' && !t.aiEnabled && t.role !== 'admin') && (
+            <div className="p-5 rounded-2xl bg-amber-50 border-2 border-amber-300 space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-600" />
+                  <h3 className="text-sm font-heading font-black text-amber-950">
+                    Pending AI License Requests (
+                    {teachers.filter((t) => t.aiRequestStatus === 'pending' && !t.aiEnabled && t.role !== 'admin').length})
+                  </h3>
+                </div>
+                <span className="text-[11px] font-semibold text-amber-800">
+                  Notifications routed to <strong className="font-mono">rkalixadmin@gmail.com</strong>
+                </span>
+              </div>
+
+              <div className="space-y-2.5">
+                {teachers
+                  .filter((t) => t.aiRequestStatus === 'pending' && !t.aiEnabled && t.role !== 'admin')
+                  .map((reqTeacher) => (
+                    <div
+                      key={reqTeacher.id}
+                      className="p-3.5 rounded-xl bg-white border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="text-xs font-black text-slate-900 flex items-center gap-2 flex-wrap">
+                          <span>{reqTeacher.name}</span>
+                          <span className="font-mono font-normal text-slate-500">{reqTeacher.email}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-600">
+                          {reqTeacher.institution || 'Academic Institution'} • {reqTeacher.department || 'Faculty'}
+                          {reqTeacher.aiRequestedAt && (
+                            <span className="text-slate-400">
+                              {' '}
+                              • Requested {new Date(reqTeacher.aiRequestedAt).toLocaleString()}
+                            </span>
+                          )}
+                        </div>
+                        {reqTeacher.aiRequestNote && (
+                          <div className="text-[11px] text-purple-900 bg-purple-50 border border-purple-100 rounded-lg px-2.5 py-1 mt-1 inline-block">
+                            Note: "{reqTeacher.aiRequestNote}"
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={togglingTeacherId === reqTeacher.id}
+                          onClick={() => handleToggleTeacherAi(reqTeacher.id, false)}
+                          className="btn-tactile-green text-xs px-3 py-1.5"
+                        >
+                          {togglingTeacherId === reqTeacher.id ? 'Approving...' : 'Approve & Grant AI'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={togglingTeacherId === reqTeacher.id}
+                          onClick={() => handleDismissAiRequest(reqTeacher.id)}
+                          className="btn-tactile-white text-xs px-3 py-1.5"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
             <div>
               <div className="flex items-center gap-2">
@@ -1379,6 +1481,10 @@ export const AdminPage: React.FC = () => {
                             <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-black text-[10px] uppercase tracking-wider flex items-center gap-1 w-fit">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
                               <span>👑 Premium Active</span>
+                            </span>
+                          ) : t.aiRequestStatus === 'pending' ? (
+                            <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 font-black text-[10px] uppercase tracking-wider w-fit block border border-amber-300">
+                              ⏳ Requested AI Access
                             </span>
                           ) : (
                             <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px] uppercase tracking-wider w-fit block">

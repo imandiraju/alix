@@ -1,5 +1,7 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
+export type AiRequestStatus = 'none' | 'pending' | 'approved' | 'declined';
+
 export interface ITeacher extends Document {
   name: string;
   email: string;
@@ -9,6 +11,9 @@ export interface ITeacher extends Document {
   subjects: string[];
   role: 'teacher' | 'admin';
   aiEnabled: boolean;
+  aiRequestStatus: AiRequestStatus;
+  aiRequestedAt?: Date | null;
+  aiRequestNote?: string;
   createdAt: Date;
 }
 
@@ -22,6 +27,13 @@ const TeacherSchema = new Schema<ITeacher>(
     subjects: { type: [String], default: [] },
     role: { type: String, enum: ['teacher', 'admin'], default: 'teacher' },
     aiEnabled: { type: Boolean, default: false },
+    aiRequestStatus: {
+      type: String,
+      enum: ['none', 'pending', 'approved', 'declined'],
+      default: 'none',
+    },
+    aiRequestedAt: { type: Date, default: null },
+    aiRequestNote: { type: String, default: '', trim: true },
     createdAt: { type: Date, default: Date.now },
   },
   { timestamps: true }

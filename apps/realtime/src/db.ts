@@ -1,17 +1,32 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { Teacher } from './models/Teacher.js';
+import { LEGACY_ADMIN_EMAIL, PLATFORM_ADMIN_EMAIL } from './services/mailer.js';
 
 export let lastDbError: string | null = null;
 
 export async function seedPlatformAdmin() {
   try {
-    const adminEmail = 'alixadmin@gmail.com';
-    const existing = await Teacher.findOne({ email: adminEmail });
-    const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash('Ialix@123', salt);
+    const adminEmail = PLATFORM_ADMIN_EMAIL;
+    let existing = await Teacher.findOne({ email: adminEmail });
+
+    // Seamless migration: if legacy alixadmin@gmail.com exists and new rkalixadmin@gmail.com does not,
+    // upgrade the admin email in-place so all quizzes, rosters, and sessions stay intact.
+    if (!existing && adminEmail !== LEGACY_ADMIN_EMAIL) {
+      const legacyAdmin = await Teacher.findOne({ email: LEGACY_ADMIN_EMAIL });
+      if (legacyAdmin) {
+        legacyAdmin.email = adminEmail;
+        legacyAdmin.role = 'admin';
+        legacyAdmin.aiEnabled = true;
+        await legacyAdmin.save();
+        existing = legacyAdmin;
+        console.log(`[ALIX DB] 👑 Migrated Platform Admin account: ${LEGACY_ADMIN_EMAIL} -> ${adminEmail}`);
+      }
+    }
 
     if (!existing) {
+      const salt = await bcrypt.genSalt(10);
+      const passwordHash = await bcrypt.hash('Ialix@123', salt);
       const admin = new Teacher({
         name: 'Platform Administrator',
         email: adminEmail,
@@ -23,21 +38,26 @@ export async function seedPlatformAdmin() {
         aiEnabled: true,
       });
       await admin.save();
-      console.log('[ALIX DB] 👑 Platform Admin account initialized: alixadmin@gmail.com');
+      console.log(`[ALIX DB] 👑 Platform Admin account initialized: ${adminEmail}`);
     } else {
       let needsSave = false;
       if (existing.role !== 'admin') {
         existing.role = 'admin';
         needsSave = true;
       }
+      if (!existing.aiEnabled) {
+        existing.aiEnabled = true;
+        needsSave = true;
+      }
       const isMatch = await bcrypt.compare('Ialix@123', existing.passwordHash);
       if (!isMatch) {
-        existing.passwordHash = passwordHash;
+        const salt = await bcrypt.genSalt(10);
+        existing.passwordHash = await bcrypt.hash('Ialix@123', salt);
         needsSave = true;
       }
       if (needsSave) {
         await existing.save();
-        console.log('[ALIX DB] 👑 Platform Admin account verified: alixadmin@gmail.com (role: admin)');
+        console.log(`[ALIX DB] 👑 Platform Admin account verified: ${adminEmail} (role: admin)`);
       }
     }
   } catch (err: any) {
@@ -61,7 +81,7 @@ export async function connectDatabase(): Promise<boolean> {
     });
     lastDbError = null;
     console.log('[ALIX DB] 🍃 Successfully connected to MongoDB Atlas Cloud Cluster');
-    
+
     // Seed and ensure Platform Admin account exists
     await seedPlatformAdmin();
     return true;

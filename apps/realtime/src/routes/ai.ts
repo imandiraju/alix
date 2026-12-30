@@ -7,6 +7,7 @@ import { resolvePlatformAiGatewayConfig } from '../services/aiConfigHelper.js';
 import { alixLoadBalancer, formatBrandModelName } from '../services/loadBalancer.js';
 import { syncAndHealModels } from '../services/modelAutoHealer.js';
 import { dispatchN8nEvent } from '../services/n8nBridge.js';
+import { PLATFORM_ADMIN_EMAIL, sendAiAccessRequestEmail } from '../services/mailer.js';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'alix-edtech-secret-jwt-key-2026';
@@ -390,11 +391,68 @@ router.get('/entitlement', async (req: Request, res: Response) => {
       success: true,
       role: teacher.role,
       aiEnabled,
+      aiRequestStatus: teacher.aiRequestStatus || 'none',
+      aiRequestedAt: teacher.aiRequestedAt || null,
+      adminEmail: PLATFORM_ADMIN_EMAIL,
       email: teacher.email,
       name: teacher.name,
     });
   } catch {
     return res.status(401).json({ error: 'Invalid or expired session token' });
+  }
+});
+
+// ─── POST /api/ai/request-access ────────────────────────────────────────────
+// Faculty requests Enterprise AI Quiz Studio license; notifies Platform Admin (rkalixadmin@gmail.com)
+router.post('/request-access', async (req: Request, res: Response) => {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader?.startsWith('Bearer ')) {
+      return res.status(401).json({ error: 'Please sign in to request AI access.' });
+    }
+    const token = authHeader.split(' ')[1];
+    const decoded = jwt.verify(token, JWT_SECRET) as { id: string };
+    const teacher = await Teacher.findById(decoded.id);
+    if (!teacher) {
+      return res.status(404).json({ error: 'Educator profile not found.' });
+    }
+
+    if (teacher.role === 'admin' || teacher.aiEnabled) {
+      return res.json({
+        success: true,
+        alreadyEnabled: true,
+        aiEnabled: true,
+        aiRequestStatus: 'approved',
+        message: 'AI Quiz Studio is already active on your account!',
+      });
+    }
+
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 300) : '';
+
+    teacher.aiRequestStatus = 'pending';
+    teacher.aiRequestedAt = new Date();
+    teacher.aiRequestNote = note;
+    await teacher.save();
+
+    const emailSent = await sendAiAccessRequestEmail({
+      facultyName: teacher.name,
+      facultyEmail: teacher.email,
+      institution: teacher.institution,
+      department: teacher.department,
+      note,
+    });
+
+    return res.json({
+      success: true,
+      emailSent,
+      adminEmail: PLATFORM_ADMIN_EMAIL,
+      aiRequestStatus: 'pending',
+      aiRequestedAt: teacher.aiRequestedAt,
+      message: `Your AI license request has been sent to the Platform Administrator (${PLATFORM_ADMIN_EMAIL}).`,
+    });
+  } catch (err: any) {
+    console.error('[AI Request Access Error]:', err);
+    return res.status(500).json({ error: 'Failed to submit AI license request. Please try again.' });
   }
 });
 
@@ -453,8 +511,7 @@ router.post('/generate', async (req: Request, res: Response) => {
   if (!authorized) {
     return res.status(403).json({
       success: false,
-      error:
-        '🔒 AI Quiz Studio is a Premium feature. Your instructor account has not been activated by the Platform Administrator. Please contact alixadmin@gmail.com to enable your Enterprise AI License.',
+      error: `🔒 AI Quiz Studio is a Premium feature. Your instructor account has not been activated by the Platform Administrator. Please request access or contact ${PLATFORM_ADMIN_EMAIL} to enable your Enterprise AI License.`,
     });
   }
 
