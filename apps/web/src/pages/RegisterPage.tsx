@@ -13,9 +13,12 @@ import {
   RotateCcw,
   Eye,
   EyeOff,
+  AlertCircle,
 } from 'lucide-react';
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const DISPOSABLE_EMAIL_INLINE_MESSAGE =
+  'Temporary email addresses are not supported. Please use your personal, institutional, or work email address.';
 
 export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
@@ -74,7 +77,7 @@ export const RegisterPage: React.FC = () => {
     }
     if (!EMAIL_REGEX.test(trimmedEmail)) {
       setError('Please enter a valid email address.');
-      setErrorCode(null);
+      setErrorCode('INVALID_EMAIL');
       return;
     }
     if (formData.password.length < 6) {
@@ -96,8 +99,13 @@ export const RegisterPage: React.FC = () => {
       setStage('otp_verify');
       setResendCooldown(30);
     } catch (err: any) {
-      setError(err.message || 'Could not send verification code.');
-      setErrorCode(err.code || null);
+      const code = err.code || null;
+      setErrorCode(code);
+      setError(
+        code === 'DISPOSABLE_EMAIL_NOT_ALLOWED'
+          ? DISPOSABLE_EMAIL_INLINE_MESSAGE
+          : err.message || 'Could not send verification code.'
+      );
       if (typeof err.retryAfter === 'number' && err.retryAfter > 0) {
         setResendCooldown(err.retryAfter);
       }
@@ -115,8 +123,13 @@ export const RegisterPage: React.FC = () => {
       setOtpDigits(['', '', '', '', '', '']);
       setResendCooldown(30);
     } catch (err: any) {
-      setError(err.message || 'Could not resend verification code.');
-      setErrorCode(err.code || null);
+      const code = err.code || null;
+      setErrorCode(code);
+      setError(
+        code === 'DISPOSABLE_EMAIL_NOT_ALLOWED'
+          ? DISPOSABLE_EMAIL_INLINE_MESSAGE
+          : err.message || 'Could not resend verification code.'
+      );
       if (typeof err.retryAfter === 'number' && err.retryAfter > 0) {
         setResendCooldown(err.retryAfter);
       }
@@ -198,17 +211,29 @@ export const RegisterPage: React.FC = () => {
         setError('Invalid or expired code.');
       }
     } catch (err: any) {
-      setError(err.message || 'Verification failed.');
-      setErrorCode(err.code || null);
+      const code = err.code || null;
+      setErrorCode(code);
+      setError(
+        code === 'DISPOSABLE_EMAIL_NOT_ALLOWED'
+          ? DISPOSABLE_EMAIL_INLINE_MESSAGE
+          : err.message || 'Verification failed.'
+      );
     } finally {
       setIsLoading(false);
     }
   };
 
+  const isEmailFieldError =
+    stage === 'details' &&
+    (errorCode === 'DISPOSABLE_EMAIL_NOT_ALLOWED' || errorCode === 'INVALID_EMAIL');
+
   const renderErrorBanner = () => {
-    if (!error) return null;
+    if (!error || isEmailFieldError) return null;
     return (
-      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium text-center space-y-2">
+      <div
+        role="alert"
+        className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium text-center space-y-2"
+      >
         <p>{error}</p>
         {errorCode === 'ACCOUNT_EXISTS' && (
           <Link
@@ -298,14 +323,19 @@ export const RegisterPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  <label htmlFor="reg-email" className="block text-xs font-semibold text-slate-700 mb-1.5">
                     Email address
                   </label>
                   <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                    <div
+                      className={`absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none ${
+                        isEmailFieldError ? 'text-rose-500' : 'text-slate-400'
+                      }`}
+                    >
                       <Mail className="w-4 h-4" />
                     </div>
                     <input
+                      id="reg-email"
                       type="email"
                       value={formData.email}
                       onChange={(e) => {
@@ -314,11 +344,28 @@ export const RegisterPage: React.FC = () => {
                       }}
                       placeholder="you@university.edu"
                       required
-                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#46178F] focus:ring-4 focus:ring-[#46178F]/10 text-sm text-slate-900 placeholder-slate-400 outline-none transition-all"
+                      aria-invalid={isEmailFieldError || undefined}
+                      aria-describedby={isEmailFieldError ? 'reg-email-error' : undefined}
+                      className={`w-full pl-9 pr-3 py-2.5 rounded-xl border text-sm text-slate-900 placeholder-slate-400 outline-none transition-all ${
+                        isEmailFieldError
+                          ? 'border-rose-400 bg-rose-50/50 focus:bg-white focus:border-rose-500 focus:ring-4 focus:ring-rose-500/15'
+                          : 'border-slate-200 bg-slate-50 focus:bg-white focus:border-[#46178F] focus:ring-4 focus:ring-[#46178F]/10'
+                      }`}
                     />
                   </div>
                 </div>
               </div>
+
+              {isEmailFieldError && error && (
+                <div
+                  id="reg-email-error"
+                  role="alert"
+                  className="flex items-start gap-2 px-3 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium leading-snug"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                  <span>{error}</span>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">

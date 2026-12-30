@@ -4,10 +4,16 @@ import jwt from 'jsonwebtoken';
 import { Teacher } from '../models/Teacher.js';
 import { OtpToken } from '../models/OtpToken.js';
 import { LEGACY_ADMIN_EMAIL, PLATFORM_ADMIN_EMAIL, sendOtpEmail } from '../services/mailer.js';
+import {
+  DISPOSABLE_EMAIL_ERROR_CODE,
+  DISPOSABLE_EMAIL_ERROR_MESSAGE,
+  isDisposableEmail,
+  isValidEmailSyntax,
+  validateRegistrationEmail,
+} from '../services/disposableEmail.js';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'alix-edtech-secret-jwt-key-2026';
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_RESEND_COOLDOWN_MS = 25 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
 
@@ -43,11 +49,26 @@ router.post('/send-otp', async (req: Request, res: Response) => {
     }
 
     const cleanEmail = email.toLowerCase().trim();
-    if (!EMAIL_REGEX.test(cleanEmail)) {
-      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    if (!isValidEmailSyntax(cleanEmail)) {
+      return res.status(400).json({
+        error: 'Please enter a valid email address.',
+        code: 'INVALID_EMAIL',
+      });
     }
 
     const purpose: 'login' | 'register' = rawPurpose === 'register' ? 'register' : 'login';
+
+    // Reject temporary/disposable domains during registration before touching DB or sending email
+    if (purpose === 'register') {
+      const emailCheck = validateRegistrationEmail(cleanEmail);
+      if (!emailCheck.valid) {
+        return res.status(400).json({
+          error: emailCheck.error,
+          code: emailCheck.code,
+        });
+      }
+    }
+
     const existingTeacher = await Teacher.findOne({ email: cleanEmail });
 
     // Strictly prevent sending login OTPs to unregistered accounts
@@ -117,11 +138,18 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
 
     const cleanEmail = email.toLowerCase().trim();
     const cleanCode = code.toString().replace(/\D/g, '').trim();
-    if (!EMAIL_REGEX.test(cleanEmail) || cleanCode.length !== 6) {
+    if (!isValidEmailSyntax(cleanEmail) || cleanCode.length !== 6) {
       return res.status(400).json({ error: 'Enter a valid email and 6-digit code.' });
     }
 
     const purpose: 'login' | 'register' = rawPurpose === 'register' ? 'register' : 'login';
+
+    if (purpose === 'register' && isDisposableEmail(cleanEmail)) {
+      return res.status(400).json({
+        error: DISPOSABLE_EMAIL_ERROR_MESSAGE,
+        code: DISPOSABLE_EMAIL_ERROR_CODE,
+      });
+    }
 
     const record = await OtpToken.findOne({ email: cleanEmail, purpose }).sort({ createdAt: -1 });
     if (!record) {
@@ -212,8 +240,12 @@ router.post('/register', async (req: Request, res: Response) => {
     }
 
     const cleanEmail = email.toLowerCase().trim();
-    if (!EMAIL_REGEX.test(cleanEmail)) {
-      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    const emailCheck = validateRegistrationEmail(cleanEmail);
+    if (!emailCheck.valid) {
+      return res.status(400).json({
+        error: emailCheck.error,
+        code: emailCheck.code,
+      });
     }
 
     if (typeof password !== 'string' || password.length < 6) {
@@ -294,7 +326,7 @@ router.post('/login', async (req: Request, res: Response) => {
     }
 
     const cleanEmail = email.toLowerCase().trim();
-    if (!EMAIL_REGEX.test(cleanEmail)) {
+    if (!isValidEmailSyntax(cleanEmail)) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
 

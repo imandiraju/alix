@@ -18,8 +18,14 @@ import adminRouter from './routes/admin.js';
 import n8nRouter from './routes/n8n.js';
 import { alixLoadBalancer } from './services/loadBalancer.js';
 import { startModelAutoHealerSchedule } from './services/modelAutoHealer.js';
+import {
+  getDisposableEmailStats,
+  preloadDisposableEmailDatabase,
+} from './services/disposableEmail.js';
 
 dotenv.config();
+
+preloadDisposableEmailDatabase();
 
 const PORT = Number(process.env.PORT || process.env.ALIX_PORT_REALTIME || 3001);
 
@@ -98,6 +104,14 @@ app.get('/health', (_req, res) => {
     googleAppsScript: {
       isConfigured: !!process.env.GOOGLE_APPSCRIPT_URL,
     },
+    disposableEmailProtection: (() => {
+      const stats = getDisposableEmailStats();
+      return {
+        initialized: stats.initialized,
+        domainsCount: stats.decodedCount,
+        listDate: stats.listDate,
+      };
+    })(),
     timestamp: new Date().toISOString(),
     uptime: Math.floor(process.uptime()),
   });
