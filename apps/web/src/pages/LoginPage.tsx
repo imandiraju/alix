@@ -10,71 +10,56 @@ import {
   AlertCircle,
   KeyRound,
   RotateCcw,
-  Gamepad2,
+  Eye,
+  EyeOff,
+  Sparkles,
+  Gift,
+  ShieldCheck,
+  Swords,
+  Crown,
 } from 'lucide-react';
 
 /**
- * Premium Light Wiring Circuit Background Component
+ * Lightweight Neon Gaming Arena Backdrop
+ * Matches the Landing Page aesthetic with zero WebGL overhead.
  */
-const LightWiringBackground: React.FC = () => {
+const AuthArenaBackdrop: React.FC = () => {
   return (
     <div className="absolute inset-0 overflow-hidden pointer-events-none select-none z-0" aria-hidden="true">
-      <svg
-        className="w-full h-full object-cover"
-        xmlns="http://www.w3.org/2000/svg"
-        width="100%"
-        height="100%"
-      >
+      <svg className="w-full h-full opacity-35" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
         <defs>
-          <pattern id="login-wiring-grid" width="36" height="36" patternUnits="userSpaceOnUse">
-            <circle cx="18" cy="18" r="0.85" fill="#E2E8F0" />
+          <pattern id="login-arena-grid" width="48" height="48" patternUnits="userSpaceOnUse">
+            <path d="M 48 0 L 0 0 0 48" fill="none" stroke="rgba(167, 139, 250, 0.22)" strokeWidth="1" />
+            <circle cx="0" cy="0" r="1.5" fill="rgba(34, 211, 238, 0.45)" />
           </pattern>
-
-          <linearGradient id="login-wire-purple" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#46178F" stopOpacity="0.16" />
-            <stop offset="50%" stopColor="#6F2DBD" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#1368CE" stopOpacity="0.12" />
-          </linearGradient>
-
-          <linearGradient id="login-wire-cyan" x1="100%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#00A6A6" stopOpacity="0.22" />
-            <stop offset="50%" stopColor="#1368CE" stopOpacity="0.18" />
-            <stop offset="100%" stopColor="#46178F" stopOpacity="0.08" />
-          </linearGradient>
-
-          <radialGradient id="login-center-mask" cx="50%" cy="50%" r="55%">
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.85" />
-            <stop offset="60%" stopColor="#FFFFFF" stopOpacity="0.3" />
-            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+          <radialGradient id="login-arena-glow" cx="50%" cy="35%" r="60%">
+            <stop offset="0%" stopColor="#6D28D9" stopOpacity="0.45" />
+            <stop offset="55%" stopColor="#2E1065" stopOpacity="0.2" />
+            <stop offset="100%" stopColor="#0E041E" stopOpacity="0" />
           </radialGradient>
         </defs>
-
-        <rect width="100%" height="100%" fill="url(#login-wiring-grid)" />
-
-        {/* Top-Left Wiring Traces */}
-        <g stroke="url(#login-wire-purple)" strokeWidth="1.25" fill="none">
-          <path d="M -40,110 L 140,110 L 210,180 L 460,180 L 520,240 L 760,240" />
-          <path d="M 60,-20 L 60,120 L 110,170 L 110,340 L 160,390 L 360,390" strokeDasharray="6 4" />
-          <path d="M -20,240 L 120,240 L 180,300 L 320,300 L 370,350 L 520,350" />
-        </g>
-
-        {/* Top-Right Wiring Traces */}
-        <g stroke="url(#login-wire-cyan)" strokeWidth="1.25" fill="none">
-          <path d="M 1480,90 L 1240,90 L 1170,160 L 920,160 L 860,220 L 680,220" />
-          <path d="M 1340,-20 L 1340,140 L 1280,200 L 1280,360 L 1220,420 L 1040,420" strokeDasharray="6 4" />
-          <path d="M 1520,230 L 1320,230 L 1250,300 L 1080,300 L 1020,360 L 880,360" />
-        </g>
-
-        {/* Junction Nodes */}
-        <circle cx="210" cy="180" r="3.5" fill="#FFFFFF" stroke="#46178F" strokeWidth="1.5" />
-        <circle cx="520" cy="240" r="3" fill="#FFFFFF" stroke="#1368CE" strokeWidth="1.5" />
-        <circle cx="160" cy="390" r="3" fill="#FFFFFF" stroke="#6F2DBD" strokeWidth="1.5" />
-        <circle cx="1170" cy="160" r="3.5" fill="#FFFFFF" stroke="#00A6A6" strokeWidth="1.5" />
-        <circle cx="860" cy="220" r="3" fill="#FFFFFF" stroke="#46178F" strokeWidth="1.5" />
-        <circle cx="1220" cy="420" r="3" fill="#FFFFFF" stroke="#1368CE" strokeWidth="1.5" />
-
-        <rect width="100%" height="100%" fill="url(#login-center-mask)" />
+        <rect width="100%" height="100%" fill="url(#login-arena-grid)" />
+        <rect width="100%" height="100%" fill="url(#login-arena-glow)" />
       </svg>
+
+      {/* Ambient Arcade Glow Orbs */}
+      <div className="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-[#E21B5A]/20 blur-[110px]" />
+      <div className="absolute top-1/3 -right-24 w-[420px] h-[420px] rounded-full bg-[#00D2D3]/18 blur-[120px]" />
+      <div className="absolute -bottom-28 left-1/3 w-96 h-96 rounded-full bg-[#7C3AED]/25 blur-[110px]" />
+
+      {/* Floating Tactile Game Controller Symbols */}
+      <div className="hidden lg:flex absolute top-24 left-12 w-12 h-12 rounded-2xl bg-[#E21B3C]/20 border border-[#E21B3C]/40 items-center justify-center text-[#FF5C77] text-xl font-black rotate-12 shadow-lg animate-bounce">
+        ▲
+      </div>
+      <div className="hidden lg:flex absolute bottom-20 left-20 w-11 h-11 rounded-2xl bg-[#1368CE]/20 border border-[#3B82F6]/40 items-center justify-center text-[#60A5FA] text-xl font-black -rotate-12 shadow-lg">
+        ◆
+      </div>
+      <div className="hidden lg:flex absolute top-28 right-16 w-12 h-12 rounded-2xl bg-[#D89E00]/20 border border-amber-400/40 items-center justify-center text-amber-300 text-xl font-black -rotate-6 shadow-lg">
+        ●
+      </div>
+      <div className="hidden lg:flex absolute bottom-20 right-16 w-11 h-11 rounded-2xl bg-[#26890C]/20 border border-emerald-400/40 items-center justify-center text-emerald-300 text-xl font-black rotate-12 shadow-lg">
+        ■
+      </div>
     </div>
   );
 };
@@ -86,18 +71,18 @@ export const LoginPage: React.FC = () => {
 
   const redirectPath = searchParams.get('redirect') || '/dashboard';
 
-  // Login Mode: 'otp' | 'password'
+  // Login Mode: 'password' | 'otp'
   const [authMode, setAuthMode] = useState<'otp' | 'password'>('password');
 
   // OTP State
   const [otpStep, setOtpStep] = useState<'request' | 'verify'>('request');
   const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
-  const [dispatchedOtp, setDispatchedOtp] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
 
   // Form Fields
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -112,8 +97,7 @@ export const LoginPage: React.FC = () => {
     setIsLoading(true);
     setError(null);
     try {
-      const res = await sendOtp(email);
-      setDispatchedOtp(res.code);
+      await sendOtp(email);
       setOtpStep('verify');
       setResendCooldown(30);
 
@@ -201,283 +185,377 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  return (
-    <div className="min-h-screen flex flex-col bg-white text-[#252525] select-none relative overflow-hidden">
-      {/* Light Wiring Circuit Layer */}
-      <LightWiringBackground />
+  const arenaHighlights = [
+    {
+      icon: Gift,
+      title: 'ALIX Mystery Vaults',
+      desc: 'Trigger surprise 2x/3x multipliers, Aegis Shields & bonus chests mid-quiz.',
+      iconBg: 'bg-amber-500 shadow-[0_3px_0_#92400E]',
+    },
+    {
+      icon: Sparkles,
+      title: 'ALIX AI Quiz Studio',
+      desc: 'Turn lecture PDFs, Word docs, or slides into grounded live quizzes in seconds.',
+      iconBg: 'bg-[#7C3AED] shadow-[0_3px_0_#3B0764]',
+    },
+    {
+      icon: ShieldCheck,
+      title: 'Anti-Proxy Rosters',
+      desc: 'Whitelist verified class roll numbers and export instant attendance reports.',
+      iconBg: 'bg-[#26890C] shadow-[0_3px_0_#154F06]',
+    },
+  ];
 
-      {/* Top Header */}
-      <header className="p-4 sm:p-6 flex items-center justify-between max-w-5xl mx-auto w-full z-10">
+  return (
+    <div className="min-h-screen flex flex-col bg-gradient-to-br from-[#130529] via-[#260D52] to-[#110628] text-white select-none relative overflow-hidden">
+      {/* Neon Arena Backdrop */}
+      <AuthArenaBackdrop />
+
+      {/* Top Arcade Header */}
+      <header className="relative z-10 p-4 sm:p-6 flex items-center justify-between max-w-6xl mx-auto w-full">
         <Link to="/" className="transition-transform active:scale-95">
-          <AlixLogo variant="primary" size="lg" withTagline={true} withCompanyTag={false} />
+          <AlixLogo variant="white" size="md" withTagline={true} withCompanyTag={false} />
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <Link
             to="/join"
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E5E5E5] bg-white hover:bg-[#F3F3F3] text-xs font-semibold text-[#252525] transition-all"
+            className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 border-b-4 border-b-black/40 active:border-b active:translate-y-0.5 text-xs font-heading font-bold text-white backdrop-blur-sm transition-all cursor-pointer"
           >
             <span className="flex items-center gap-0.5 text-[10px]">
-              <span className="text-[#E21B5A]">▲</span>
-              <span className="text-[#1368CE]">◆</span>
-              <span className="text-[#E66C1C]">●</span>
-              <span className="text-[#00A6A6]">■</span>
+              <span className="text-[#FF5C77]">▲</span>
+              <span className="text-[#60A5FA]">◆</span>
+              <span className="text-amber-300">●</span>
+              <span className="text-emerald-300">■</span>
             </span>
             <span>Join with PIN</span>
           </Link>
           <Link
             to="/register"
-            className="px-4 py-2 rounded-lg bg-[#46178F] hover:bg-[#391275] text-xs font-semibold text-white transition-all shadow-xs"
+            className="px-4 py-2 rounded-xl bg-[#00D2D3] hover:bg-[#00BDBD] border-b-4 border-[#008C8C] active:border-b-0 active:translate-y-1 text-slate-950 font-heading font-black text-xs transition-all shadow-lg cursor-pointer"
           >
             Sign up FREE
           </Link>
         </div>
       </header>
 
-      {/* Main Card */}
-      <main className="flex-1 flex items-center justify-center p-4 z-10">
-        <div className="w-full max-w-[420px] bg-white rounded-3xl border border-[#E5E5E5] shadow-xl p-6 sm:p-8 animate-scale-in">
-          {/* Title */}
-          <h1 className="text-xl sm:text-2xl font-heading font-semibold text-[#252525] text-center mb-1">
-            Log in
-          </h1>
-          <p className="text-xs text-[#626262] text-center mb-5 font-normal">
-            Create, host, and analyze active learning sessions
-          </p>
-
-          {/* Auth redirect notice */}
-          {searchParams.get('redirect') && (
-            <div className="mb-4 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>Please sign in to continue to your activity</span>
+      {/* Main Split Arena */}
+      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-6 sm:py-10">
+        <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+          {/* Left Side: Host Command Showcase (Desktop) */}
+          <div className="hidden lg:block lg:col-span-6 space-y-6">
+            <div className="space-y-3">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 text-cyan-300 text-xs font-heading font-black uppercase tracking-wider">
+                <Crown className="w-3.5 h-3.5 text-amber-300" />
+                <span>Educator Command Console</span>
+              </div>
+              <h1 className="text-4xl xl:text-5xl font-heading font-black text-white tracking-tight leading-[1.08] drop-shadow-md">
+                Enter the{' '}
+                <span className="bg-gradient-to-r from-[#22D3EE] via-[#A78BFA] to-[#FBBF24] bg-clip-text text-transparent">
+                  Host Arena.
+                </span>
+              </h1>
+              <p className="text-sm xl:text-base text-purple-100/85 leading-relaxed font-medium max-w-md">
+                Sign in to launch live PIN sessions, control projector leaderboards, and review real-time student analytics.
+              </p>
             </div>
-          )}
 
-          {/* Mode Toggle (Password / Email OTP) */}
-          <div className="flex bg-[#F7F7F8] p-1 rounded-xl border border-[#E5E5E5] mb-5 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode('password');
-                setError(null);
-              }}
-              className={`flex-1 py-1.5 rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                authMode === 'password'
-                  ? 'bg-white text-[#252525] shadow-xs font-semibold'
-                  : 'text-[#626262] hover:text-[#252525] font-medium'
-              }`}
-            >
-              <Lock className="w-3.5 h-3.5 text-[#46178F]" />
-              <span>Password</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode('otp');
-                setError(null);
-              }}
-              className={`flex-1 py-1.5 rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                authMode === 'otp'
-                  ? 'bg-white text-[#252525] shadow-xs font-semibold'
-                  : 'text-[#626262] hover:text-[#252525] font-medium'
-              }`}
-            >
-              <KeyRound className="w-3.5 h-3.5 text-[#00A6A6]" />
-              <span>Email OTP</span>
-            </button>
+            <div className="space-y-3 pt-1">
+              {arenaHighlights.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.title}
+                    className="flex items-start gap-3.5 p-3.5 rounded-2xl bg-white/5 border border-white/15 backdrop-blur-md hover:bg-white/10 transition-all"
+                  >
+                    <div
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 ${item.iconBg}`}
+                    >
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-heading font-black text-white">{item.title}</div>
+                      <p className="text-xs text-purple-200/85 leading-relaxed mt-0.5">{item.desc}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
-          {/* MODE 1: Email OTP */}
-          {authMode === 'otp' && (
-            <>
-              {otpStep === 'request' ? (
-                <form onSubmit={handleRequestOtp} className="space-y-4">
-                  <div>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#626262]">
-                        <Mail className="w-4 h-4" />
-                      </div>
-                      <input
-                        type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="Email address"
-                        required
-                        className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-[#E5E5E5] bg-[#F7F7F8] hover:bg-white focus:bg-white focus:border-[#46178F] focus:ring-2 focus:ring-[#46178F]/10 outline-none text-sm text-[#252525] placeholder-[#626262] font-normal transition-all"
-                      />
-                    </div>
+          {/* Right Side: Tactile 3D Arcade Login Card */}
+          <div className="lg:col-span-6 w-full max-w-[440px] mx-auto">
+            <div className="relative rounded-3xl bg-[#0D041E]/92 border-2 border-purple-500/40 shadow-[0_18px_50px_rgba(0,0,0,0.55),0_6px_0_#3B0764] overflow-hidden backdrop-blur-xl animate-scale-in">
+              {/* Top Neon Energy Bar */}
+              <div className="h-1.5 w-full bg-gradient-to-r from-[#E21B3C] via-[#A78BFA] to-[#00D2D3]" />
+
+              <div className="p-6 sm:p-8">
+                {/* Title */}
+                <div className="text-center mb-6">
+                  <div className="w-12 h-12 mx-auto mb-3 rounded-2xl bg-gradient-to-br from-[#46178F] to-[#7C3AED] border-b-4 border-[#240A4B] flex items-center justify-center text-white shadow-lg">
+                    <Swords className="w-6 h-6 text-cyan-300" />
                   </div>
-
-                  {error && (
-                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium text-center">
-                      {error}
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={isLoading}
-                    className="w-full py-3 px-6 rounded-xl bg-[#46178F] hover:bg-[#391275] active:scale-98 text-white font-semibold text-sm transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                  >
-                    <span>{isLoading ? 'Sending code...' : 'Send Login Code'}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={handleVerifyOtp} className="space-y-4 animate-scale-in">
-                  {/* OTP Dispatched Banner */}
-                  <div className="p-3 rounded-xl bg-purple-50 border border-purple-200 text-[#46178F] text-xs">
-                    <div className="flex items-center justify-between font-semibold mb-1">
-                      <span className="flex items-center gap-1.5">
-                        <Mail className="w-3.5 h-3.5 text-[#46178F]" />
-                        <span>Code sent!</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setOtpStep('request')}
-                        className="text-[11px] text-[#46178F] underline font-semibold cursor-pointer"
-                      >
-                        Change
-                      </button>
-                    </div>
-                    <p className="text-[#626262] text-[11px] font-normal">
-                      Enter the 6-digit code sent to <strong className="text-[#252525]">{email}</strong>
-                    </p>
-                  </div>
-
-                  {/* 6-Digit OTP Boxes */}
-                  <div className="flex justify-center gap-2">
-                    {otpDigits.map((digit, idx) => (
-                      <input
-                        key={idx}
-                        id={`otp-box-${idx}`}
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={1}
-                        value={digit}
-                        onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
-                        onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                        className="w-11 h-12 text-center text-xl font-mono font-bold rounded-xl border border-[#E5E5E5] bg-[#F7F7F8] focus:bg-white focus:border-[#46178F] focus:ring-2 focus:ring-[#46178F]/10 outline-none text-[#252525] transition-all"
-                        autoFocus={idx === 0}
-                      />
-                    ))}
-                  </div>
-
-                  {error && (
-                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium text-center">
-                      {error}
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={isLoading}
-                    className="w-full py-3 px-6 rounded-xl bg-[#46178F] hover:bg-[#391275] active:scale-98 text-white font-semibold text-sm transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                  >
-                    <span>{isLoading ? 'Verifying...' : 'Verify & Log in'}</span>
-                    <CheckCircle2 className="w-4 h-4" />
-                  </button>
-
-                  <div className="flex items-center justify-center text-xs pt-1">
-                    <button
-                      type="button"
-                      disabled={resendCooldown > 0}
-                      onClick={handleRequestOtp}
-                      className="text-[#46178F] hover:underline font-semibold disabled:text-slate-400 flex items-center gap-1 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>{resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}</span>
-                    </button>
-                  </div>
-                </form>
-              )}
-            </>
-          )}
-
-          {/* MODE 2: Password */}
-          {authMode === 'password' && (
-            <form onSubmit={handlePasswordSubmit} className="space-y-4">
-              <div>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#626262]">
-                    <Mail className="w-4 h-4" />
-                  </div>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Email address"
-                    required
-                    autoFocus
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-[#E5E5E5] bg-[#F7F7F8] hover:bg-white focus:bg-white focus:border-[#46178F] focus:ring-2 focus:ring-[#46178F]/10 outline-none text-sm text-[#252525] placeholder-[#626262] font-normal transition-all"
-                  />
+                  <h2 className="text-2xl font-heading font-black text-white tracking-tight">
+                    Player & Host Log In
+                  </h2>
+                  <p className="text-xs text-purple-200/80 mt-1 font-medium">
+                    Access your quizzes, rosters, and live game controls
+                  </p>
                 </div>
-              </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-semibold text-[#626262] uppercase tracking-wider">
-                    Password
-                  </span>
+                {/* Auth redirect notice */}
+                {searchParams.get('redirect') && (
+                  <div className="mb-4 p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs font-semibold flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>Sign in to continue to your requested activity.</span>
+                  </div>
+                )}
+
+                {/* Tactile Mode Toggle (Password / Email OTP) */}
+                <div className="grid grid-cols-2 gap-1.5 bg-[#190936] p-1.5 rounded-2xl border border-purple-500/30 mb-6 text-xs">
                   <button
                     type="button"
-                    onClick={() => setAuthMode('otp')}
-                    className="text-[11px] text-[#46178F] hover:underline cursor-pointer font-medium"
+                    onClick={() => {
+                      setAuthMode('password');
+                      setError(null);
+                    }}
+                    className={`py-2 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer font-heading font-extrabold ${
+                      authMode === 'password'
+                        ? 'bg-[#46178F] text-white border-b-2 border-[#240A4B] shadow-md'
+                        : 'text-purple-200/75 hover:text-white'
+                    }`}
                   >
-                    Use Email OTP?
+                    <Lock className="w-3.5 h-3.5 text-cyan-300" />
+                    <span>Password</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('otp');
+                      setError(null);
+                    }}
+                    className={`py-2 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer font-heading font-extrabold ${
+                      authMode === 'otp'
+                        ? 'bg-[#46178F] text-white border-b-2 border-[#240A4B] shadow-md'
+                        : 'text-purple-200/75 hover:text-white'
+                    }`}
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-amber-300" />
+                    <span>Email OTP</span>
                   </button>
                 </div>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#626262]">
-                    <Lock className="w-4 h-4" />
-                  </div>
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    required
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-[#E5E5E5] bg-[#F7F7F8] hover:bg-white focus:bg-white focus:border-[#46178F] focus:ring-2 focus:ring-[#46178F]/10 outline-none text-sm text-[#252525] placeholder-[#626262] font-normal transition-all"
-                  />
+
+                {/* MODE 1: Email OTP */}
+                {authMode === 'otp' && (
+                  <>
+                    {otpStep === 'request' ? (
+                      <form onSubmit={handleRequestOtp} className="space-y-4">
+                        <div>
+                          <label className="block text-[11px] font-heading font-bold uppercase tracking-wider text-purple-200 mb-1.5">
+                            Email Address
+                          </label>
+                          <div className="relative">
+                            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-purple-300/70">
+                              <Mail className="w-4 h-4" />
+                            </div>
+                            <input
+                              type="email"
+                              value={email}
+                              onChange={(e) => setEmail(e.target.value)}
+                              placeholder="educator@university.edu"
+                              required
+                              className="w-full pl-10 pr-4 py-3 rounded-xl border-2 border-purple-500/30 bg-[#160830] hover:border-purple-400/50 focus:bg-[#1B0A3B] focus:border-[#00D2D3] focus:ring-2 focus:ring-[#00D2D3]/20 outline-none text-sm text-white placeholder-purple-300/45 font-medium transition-all"
+                            />
+                          </div>
+                        </div>
+
+                        {error && (
+                          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-xs font-semibold text-center">
+                            {error}
+                          </div>
+                        )}
+
+                        <button
+                          type="submit"
+                          disabled={isLoading}
+                          className="w-full py-3.5 px-6 rounded-xl bg-[#00D2D3] hover:bg-[#00BDBD] border-b-4 border-[#008C8C] active:border-b-0 active:translate-y-1 text-slate-950 font-heading font-black text-sm transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                        >
+                          <span>{isLoading ? 'Sending code...' : 'Send 6-Digit Login Code'}</span>
+                          <ArrowRight className="w-4 h-4 stroke-[2.75]" />
+                        </button>
+                      </form>
+                    ) : (
+                      <form onSubmit={handleVerifyOtp} className="space-y-4 animate-scale-in">
+                        {/* OTP Dispatched Banner */}
+                        <div className="p-3.5 rounded-xl bg-cyan-500/15 border border-cyan-400/35 text-cyan-100 text-xs">
+                          <div className="flex items-center justify-between font-bold mb-1">
+                            <span className="flex items-center gap-1.5 text-cyan-300">
+                              <Mail className="w-3.5 h-3.5" />
+                              <span>Code Dispatched!</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setOtpStep('request')}
+                              className="text-[11px] text-cyan-300 hover:text-white underline font-bold cursor-pointer"
+                            >
+                              Change email
+                            </button>
+                          </div>
+                          <p className="text-purple-100/80 text-[11px]">
+                            Enter the 6-digit code sent to <strong className="text-white">{email}</strong>
+                          </p>
+                        </div>
+
+                        {/* 6-Digit Arcade OTP Boxes */}
+                        <div className="flex justify-center gap-2">
+                          {otpDigits.map((digit, idx) => (
+                            <input
+                              key={idx}
+                              id={`otp-box-${idx}`}
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={1}
+                              value={digit}
+                              onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
+                              onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                              className="w-11 h-12 text-center text-xl font-mono font-black rounded-xl border-2 border-purple-400/40 bg-[#160830] focus:bg-[#1E0B42] focus:border-[#00D2D3] focus:ring-2 focus:ring-[#00D2D3]/25 outline-none text-cyan-300 transition-all"
+                              autoFocus={idx === 0}
+                            />
+                          ))}
+                        </div>
+
+                        {error && (
+                          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-xs font-semibold text-center">
+                            {error}
+                          </div>
+                        )}
+
+                        <button
+                          type="submit"
+                          disabled={isLoading}
+                          className="w-full py-3.5 px-6 rounded-xl bg-[#00D2D3] hover:bg-[#00BDBD] border-b-4 border-[#008C8C] active:border-b-0 active:translate-y-1 text-slate-950 font-heading font-black text-sm transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                        >
+                          <span>{isLoading ? 'Verifying...' : 'Verify & Enter Arena'}</span>
+                          <CheckCircle2 className="w-4 h-4 stroke-[2.75]" />
+                        </button>
+
+                        <div className="flex items-center justify-center text-xs pt-1">
+                          <button
+                            type="button"
+                            disabled={resendCooldown > 0}
+                            onClick={handleRequestOtp}
+                            className="text-cyan-300 hover:text-cyan-200 hover:underline font-bold disabled:text-purple-300/40 flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>{resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}</span>
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </>
+                )}
+
+                {/* MODE 2: Password */}
+                {authMode === 'password' && (
+                  <form onSubmit={handlePasswordSubmit} className="space-y-4">
+                    <div>
+                      <label className="block text-[11px] font-heading font-bold uppercase tracking-wider text-purple-200 mb-1.5">
+                        Email Address
+                      </label>
+                      <div className="relative">
+                        <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-purple-300/70">
+                          <Mail className="w-4 h-4" />
+                        </div>
+                        <input
+                          type="email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="educator@university.edu"
+                          required
+                          autoFocus
+                          className="w-full pl-10 pr-4 py-3 rounded-xl border-2 border-purple-500/30 bg-[#160830] hover:border-purple-400/50 focus:bg-[#1B0A3B] focus:border-[#00D2D3] focus:ring-2 focus:ring-[#00D2D3]/20 outline-none text-sm text-white placeholder-purple-300/45 font-medium transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="text-[11px] font-heading font-bold uppercase tracking-wider text-purple-200">
+                          Password
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAuthMode('otp');
+                            setError(null);
+                          }}
+                          className="text-[11px] text-cyan-300 hover:text-cyan-200 hover:underline cursor-pointer font-bold"
+                        >
+                          Use Email OTP?
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-purple-300/70">
+                          <Lock className="w-4 h-4" />
+                        </div>
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="••••••••"
+                          required
+                          className="w-full pl-10 pr-11 py-3 rounded-xl border-2 border-purple-500/30 bg-[#160830] hover:border-purple-400/50 focus:bg-[#1B0A3B] focus:border-[#00D2D3] focus:ring-2 focus:ring-[#00D2D3]/20 outline-none text-sm text-white placeholder-purple-300/45 font-medium transition-all"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-purple-300/70 hover:text-white cursor-pointer"
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {error && (
+                      <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-xs font-semibold text-center">
+                        {error}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={isLoading}
+                      className="w-full py-3.5 px-6 rounded-xl bg-[#00D2D3] hover:bg-[#00BDBD] border-b-4 border-[#008C8C] active:border-b-0 active:translate-y-1 text-slate-950 font-heading font-black text-sm transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    >
+                      <span>{isLoading ? 'Entering Arena...' : 'Log In to Arena'}</span>
+                      <ArrowRight className="w-4 h-4 stroke-[2.75]" />
+                    </button>
+                  </form>
+                )}
+
+                {/* Register Link */}
+                <div className="mt-6 pt-5 border-t border-white/10 text-center text-xs text-purple-200/80">
+                  <span>New to ALIX? </span>
+                  <Link
+                    to="/register"
+                    className="font-heading font-black text-cyan-300 hover:text-cyan-200 hover:underline"
+                  >
+                    Create Free Account →
+                  </Link>
                 </div>
               </div>
-
-              {error && (
-                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium text-center">
-                  {error}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="w-full py-3 px-6 rounded-xl bg-[#46178F] hover:bg-[#391275] active:scale-98 text-white font-semibold text-sm transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                <span>{isLoading ? 'Signing in...' : 'Log in'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
-          )}
-
-          {/* Register Link */}
-          <div className="mt-5 text-center text-xs text-[#626262] font-normal">
-            <span>Don't have an account? </span>
-            <Link
-              to="/register"
-              className="font-semibold text-[#46178F] hover:underline"
-            >
-              Sign up
-            </Link>
+            </div>
           </div>
         </div>
       </main>
 
       {/* Footer */}
-      <footer className="p-4 text-center text-xs text-[#626262] z-10 flex flex-wrap items-center justify-center gap-2">
+      <footer className="relative z-10 p-4 text-center text-xs text-purple-200/70 flex flex-wrap items-center justify-center gap-2">
         <span>Active Learning Platform • RKGlobal EdTech</span>
         <span>•</span>
-        <Link to="/" className="hover:text-[#252525] transition-colors">Terms</Link>
+        <Link to="/" className="hover:text-white transition-colors">Terms</Link>
         <span>•</span>
-        <Link to="/" className="hover:text-[#252525] transition-colors">Privacy</Link>
+        <Link to="/" className="hover:text-white transition-colors">Privacy</Link>
       </footer>
     </div>
   );
