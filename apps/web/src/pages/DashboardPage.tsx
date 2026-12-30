@@ -397,7 +397,7 @@ export const DashboardPage: React.FC = () => {
           onDiscoverClick={() => navigate('/discover')}
         />
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 min-w-0 max-w-6xl">
+        <main id="main-content" className="flex-1 p-4 sm:p-6 lg:p-8 min-w-0 max-w-6xl">
           {/* Section: Educator Toolbar (Exact Kahoot 4-Card Unified Purple Gradient Carousel Grid) */}
           <div className="mb-8 relative">
             <h2 className="text-base sm:text-lg font-heading font-semibold text-[#252525] mb-3 tracking-tight">
@@ -517,14 +517,15 @@ export const DashboardPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Floating Carousel Navigation Arrow (Exact Kahoot Visual Detail) */}
+              {/* Floating Carousel Navigation Arrow */}
               <button
                 type="button"
                 onClick={() => navigate('/discover')}
+                aria-label="Explore more educator tools"
                 title="Explore more educator tools"
-                className="absolute -right-3.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white shadow-md border border-slate-200 hidden xl:flex items-center justify-center text-slate-700 hover:bg-slate-50 transition-all cursor-pointer z-10"
+                className="absolute -right-3.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white shadow-md border border-slate-200 hidden xl:flex items-center justify-center text-slate-700 hover:bg-slate-50 transition-colors duration-150 cursor-pointer z-10"
               >
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -801,10 +802,11 @@ export const DashboardPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleDeleteRoster(r._id)}
-                      className="p-2 rounded-lg text-[#626262] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
+                      aria-label={`Delete roster ${r.courseCode} ${r.section}`}
+                      className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg text-[#626262] hover:text-rose-600 hover:bg-rose-50 transition-colors duration-150 cursor-pointer shrink-0"
                       title="Delete Roster"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>
                 ))}

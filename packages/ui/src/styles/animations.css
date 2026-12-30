@@ -99,33 +99,23 @@
   }
 }
 
-/* Bounce In — Overshoot with bounce */
+/* Bounce In — Crisp ease-out entrance from visible scale (never scale 0.3) */
 @keyframes alix-bounce-in {
   0% {
     opacity: 0;
-    transform: scale(0.3);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.05);
-  }
-  70% {
-    transform: scale(0.97);
+    transform: scale(0.94) translateY(6px);
   }
   100% {
     opacity: 1;
-    transform: scale(1);
+    transform: scale(1) translateY(0);
   }
 }
 
-/* Pop In — Quick elastic scale */
+/* Pop In — Fast tactile scale */
 @keyframes alix-pop-in {
   0% {
     opacity: 0;
-    transform: scale(0.5);
-  }
-  70% {
-    transform: scale(1.08);
+    transform: scale(0.94);
   }
   100% {
     opacity: 1;
@@ -225,21 +215,11 @@
   }
 }
 
-/* Score Reveal — Animated score popup */
+/* Score Reveal — Animated score popup (starts from 0.92, never scale(0)) */
 @keyframes alix-score-reveal {
   0% {
     opacity: 0;
-    transform: scale(0) translateY(20px);
-  }
-  40% {
-    opacity: 1;
-    transform: scale(1.3) translateY(-10px);
-  }
-  60% {
-    transform: scale(0.9) translateY(0);
-  }
-  80% {
-    transform: scale(1.05) translateY(0);
+    transform: scale(0.92) translateY(10px);
   }
   100% {
     opacity: 1;
@@ -457,49 +437,49 @@
  * UTILITY CLASSES — Apply Animations
  * ========================================================================== */
 
-/* Entrance Animations */
+/* Entrance Animations — crisp <=240ms UI timing */
 .animate-fade-in {
-  animation: alix-fade-in var(--duration-slow) var(--ease-out) both;
+  animation: alix-fade-in 180ms var(--ease-out) both;
 }
 
 .animate-fade-out {
-  animation: alix-fade-out var(--duration-slow) var(--ease-in) both;
+  animation: alix-fade-out 150ms var(--ease-out) both;
 }
 
 .animate-fade-up {
-  animation: alix-fade-up var(--duration-slow) var(--ease-out) both;
+  animation: alix-fade-up 220ms var(--ease-out) both;
 }
 
 .animate-fade-down {
-  animation: alix-fade-down var(--duration-slow) var(--ease-out) both;
+  animation: alix-fade-down 200ms var(--ease-out) both;
 }
 
 .animate-slide-in-right {
-  animation: alix-slide-in-right var(--duration-slow) var(--ease-out) both;
+  animation: alix-slide-in-right 220ms var(--ease-out) both;
 }
 
 .animate-slide-in-left {
-  animation: alix-slide-in-left var(--duration-slow) var(--ease-out) both;
+  animation: alix-slide-in-left 220ms var(--ease-out) both;
 }
 
 .animate-scale-in {
-  animation: alix-scale-in var(--duration-normal) var(--ease-out) both;
+  animation: alix-scale-in 180ms var(--ease-out) both;
 }
 
 .animate-scale-out {
-  animation: alix-scale-out var(--duration-normal) var(--ease-in) both;
+  animation: alix-scale-out 140ms var(--ease-out) both;
 }
 
 .animate-bounce-in {
-  animation: alix-bounce-in var(--duration-very-slow) var(--ease-spring) both;
+  animation: alix-bounce-in 220ms var(--ease-out) both;
 }
 
 .animate-pop-in {
-  animation: alix-pop-in var(--duration-slow) var(--ease-spring) both;
+  animation: alix-pop-in 180ms var(--ease-out) both;
 }
 
 .animate-slide-up {
-  animation: alix-slide-up var(--duration-slow) var(--ease-out) both;
+  animation: alix-slide-up 240ms var(--ease-drawer) both;
 }
 
 /* Loop Animations */

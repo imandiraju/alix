@@ -1663,17 +1663,17 @@ export const HostPage: React.FC = () => {
             </div>
 
             {/* Live Player Status Counter */}
-            <div className="flex items-center justify-between max-w-2xl mx-auto px-2">
-              <div className="flex items-center gap-2 text-sm font-bold text-[#252525]">
-                <Users className="w-5 h-5 text-[#46178F]" />
+            <div className="flex items-center justify-between max-w-2xl mx-auto px-2" aria-live="polite">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#252525] tabular-nums">
+                <Users className="w-5 h-5 text-[#46178F]" aria-hidden="true" />
                 <span>
                   {players.length === 0
-                    ? 'Waiting for players to join...'
+                    ? 'Waiting for players to join…'
                     : `${players.length} ${players.length === 1 ? 'Learner' : 'Learners'} in Lobby`}
                 </span>
               </div>
               {players.length > 0 && (
-                <span className="text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 animate-pulse">
+                <span className="text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                   ● Live Session Ready
                 </span>
               )}
@@ -1683,8 +1683,8 @@ export const HostPage: React.FC = () => {
             <div className="p-6 sm:p-8 rounded-3xl bg-white border border-[#E5E5E5] min-h-[170px] max-w-4xl mx-auto w-full flex flex-col justify-center items-center shadow-xs">
               {players.length === 0 ? (
                 <div className="text-center py-6 space-y-3">
-                  <div className="w-14 h-14 rounded-2xl bg-purple-50 text-[#46178F] flex items-center justify-center mx-auto animate-bounce">
-                    <Sparkles className="w-7 h-7" />
+                  <div className="w-14 h-14 rounded-2xl bg-purple-50 text-[#46178F] flex items-center justify-center mx-auto">
+                    <Sparkles className="w-7 h-7" aria-hidden="true" />
                   </div>
                   <p className="text-sm sm:text-base font-bold text-[#252525]">
                     Scan the QR code or visit <strong className="text-[#46178F]">{origin.replace(/^https?:\/\//, '')}/join</strong>

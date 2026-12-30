@@ -50,8 +50,8 @@ const GamingArenaBackdrop: React.FC = () => {
       <div className="absolute top-1/3 -right-24 w-[420px] h-[420px] rounded-full bg-[#00D2D3]/18 blur-[120px]" />
       <div className="absolute -bottom-28 left-1/3 w-96 h-96 rounded-full bg-[#7C3AED]/25 blur-[110px]" />
 
-      {/* Floating Tactile Game Controller Symbols */}
-      <div className="hidden lg:flex absolute top-14 left-12 w-12 h-12 rounded-2xl bg-[#E21B3C]/20 border border-[#E21B3C]/40 items-center justify-center text-[#FF5C77] text-xl font-black rotate-12 shadow-lg animate-bounce">
+      {/* Floating Tactile Game Controller Symbols (calm, non-bouncing) */}
+      <div className="hidden lg:flex absolute top-14 left-12 w-12 h-12 rounded-2xl bg-[#E21B3C]/20 border border-[#E21B3C]/40 items-center justify-center text-[#FF5C77] text-xl font-black rotate-12 shadow-lg">
         ▲
       </div>
       <div className="hidden lg:flex absolute bottom-16 left-20 w-11 h-11 rounded-2xl bg-[#1368CE]/20 border border-[#3B82F6]/40 items-center justify-center text-[#60A5FA] text-xl font-black -rotate-12 shadow-lg">
@@ -257,7 +257,10 @@ export const LandingPage: React.FC = () => {
       <Navbar />
 
       {/* ─── 1. NEXT-LEVEL GAMING ARENA HERO ─────────────────────────────────── */}
-      <section className="relative overflow-hidden pt-10 pb-16 lg:pt-16 lg:pb-24 bg-gradient-to-br from-[#130529] via-[#260D52] to-[#110628] text-white border-b-4 border-[#46178F]">
+      <section
+        id="main-content"
+        className="relative overflow-hidden pt-10 pb-16 lg:pt-16 lg:pb-24 bg-gradient-to-br from-[#130529] via-[#260D52] to-[#110628] text-white border-b-4 border-[#46178F]"
+      >
         <GamingArenaBackdrop />
 
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -289,12 +292,16 @@ export const LandingPage: React.FC = () => {
                   </span>
                   <input
                     type="text"
+                    name="quickPin"
+                    aria-label="Enter 6-digit Game PIN"
                     inputMode="numeric"
+                    autoComplete="one-time-code"
+                    spellCheck={false}
                     maxLength={8}
                     value={quickPin}
                     onChange={(e) => setQuickPin(e.target.value)}
-                    placeholder="Enter 6-Digit Game PIN..."
-                    className="w-full bg-transparent text-white placeholder-purple-300/60 font-mono font-black text-sm sm:text-base tracking-widest outline-none"
+                    placeholder="Enter 6-digit Game PIN…"
+                    className="w-full bg-transparent text-white placeholder-purple-300/65 font-mono font-black tabular-nums text-sm sm:text-base tracking-widest outline-none"
                   />
                 </div>
                 <button
@@ -360,18 +367,22 @@ export const LandingPage: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <div className="px-3 py-1 rounded-xl bg-white/10 border border-white/15 flex items-center gap-1.5 text-xs font-mono font-black text-cyan-300">
-                      <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                    <div
+                      aria-live="polite"
+                      className="px-3 py-1 rounded-xl bg-white/10 border border-white/15 flex items-center gap-1.5 text-xs font-mono font-black tabular-nums text-cyan-300"
+                    >
+                      <Trophy className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
                       <span>{demoScore.toLocaleString()} PTS</span>
                     </div>
                     {demoPickedIdx !== null && (
                       <button
                         type="button"
                         onClick={handleResetDemo}
+                        aria-label="Replay interactive preview"
                         title="Replay interactive preview"
                         className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer"
                       >
-                        <RotateCcw className="w-3.5 h-3.5" />
+                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     )}
                   </div>

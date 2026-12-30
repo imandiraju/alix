@@ -91,11 +91,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
+      aria-label="Instructor sidebar"
       className={`w-64 bg-white border-r border-[#E5E5E5] flex flex-col justify-between h-[calc(100vh-4rem)] sticky top-16 select-none ${className}`}
     >
-      <div className="p-3 space-y-2 overflow-y-auto">
+      <div className="p-3 space-y-2 overflow-y-auto overscroll-contain">
         {/* Navigation Menu */}
-        <nav className="space-y-1">
+        <nav aria-label="Primary navigation" className="space-y-1">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = isItemActive(item);
@@ -112,18 +113,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 key={item.name}
                 to={item.path}
                 onClick={handleClick}
-                className={`flex items-center gap-3.5 px-4 py-2.5 rounded-lg text-sm font-medium transition-all ${
+                aria-current={isActive ? 'page' : undefined}
+                className={`flex items-center gap-3.5 min-h-[42px] px-4 py-2.5 rounded-xl text-sm font-medium transition-colors duration-150 ${
                   isActive
                     ? 'bg-[#46178F] text-white font-semibold shadow-xs'
                     : 'text-[#252525] hover:bg-[#F3F3F3] hover:text-[#46178F]'
                 }`}
               >
                 <Icon
+                  aria-hidden="true"
                   className={`w-4 h-4 shrink-0 ${
                     isActive ? 'text-white' : 'text-[#626262]'
                   }`}
                 />
-                <span className="font-heading text-sm">{item.name}</span>
+                <span className="font-heading text-sm truncate">{item.name}</span>
               </Link>
             );
           })}

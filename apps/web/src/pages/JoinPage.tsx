@@ -298,14 +298,14 @@ export const JoinPage: React.FC = () => {
       </header>
 
       {/* Main Hero & Floating Kahoot-style Card */}
-      <main className="flex-1 flex flex-col items-center justify-center p-4 sm:p-6 z-10 my-auto">
+      <main id="main-content" className="flex-1 flex flex-col items-center justify-center p-4 sm:p-6 z-10 my-auto pb-safe">
         {/* Giant Centered Brand Wordmark */}
-        <div className="text-center mb-6 animate-fade-in">
+        <div className="text-center mb-6 animate-fade-in" translate="no">
           <h1 className="text-5xl sm:text-7xl font-heading font-black tracking-tight text-white drop-shadow-[0_4px_16px_rgba(0,0,0,0.35)] flex items-center justify-center">
             <span>ALIX</span>
-            <span className="text-[#00D2D3] animate-bounce ml-0.5">!</span>
+            <span className="text-[#00D2D3] ml-0.5">!</span>
           </h1>
-          <p className="text-xs sm:text-sm text-white/80 font-bold tracking-wider mt-1 uppercase">
+          <p className="text-xs sm:text-sm text-white/85 font-bold tracking-wider mt-1 uppercase">
             Active Learning Platform
           </p>
         </div>
@@ -339,23 +339,27 @@ export const JoinPage: React.FC = () => {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Unified Game PIN Input with Kahoot PIN Header */}
+            {/* Unified Game PIN Input */}
             <div>
-              <div className="text-center text-xs font-black text-slate-500 uppercase tracking-widest mb-1.5">
-                PIN
-              </div>
+              <label
+                htmlFor="game-pin-input"
+                className="block text-center text-xs font-black text-slate-600 uppercase tracking-widest mb-1.5"
+              >
+                Game PIN
+              </label>
               <input
                 id="game-pin-input"
+                name="pin"
                 type="text"
                 inputMode="numeric"
                 pattern="[0-9]*"
-                autoComplete="off"
-                autoFocus
+                autoComplete="one-time-code"
+                spellCheck={false}
                 maxLength={6}
                 value={pinValue}
                 onChange={(e) => handlePinInput(e.target.value)}
-                placeholder="Enter PIN"
-                className="w-full py-3.5 px-4 text-center text-xl sm:text-2xl font-mono font-black text-slate-900 placeholder-slate-400 bg-white border-2 border-slate-300 rounded-xl focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 outline-none transition-all shadow-inner tracking-widest"
+                placeholder="Enter 6-digit PIN…"
+                className="w-full py-3.5 px-4 text-center text-xl sm:text-2xl font-mono font-black tabular-nums text-slate-900 placeholder-slate-400 bg-white border-2 border-slate-300 rounded-xl focus:border-[#46178F] focus:ring-4 focus:ring-[#46178F]/15 outline-none transition-[border-color,box-shadow] duration-150 shadow-inner tracking-widest"
               />
             </div>
 
@@ -364,33 +368,44 @@ export const JoinPage: React.FC = () => {
               <div className="animate-fade-in space-y-1">
                 <div className="relative">
                   <input
+                    id="student-roll-input"
+                    name="rollNo"
                     type="text"
                     required
+                    spellCheck={false}
+                    autoComplete="off"
+                    aria-label="University Roll Number"
                     value={rollNo}
                     onChange={(e) => setRollNo(e.target.value.toUpperCase())}
-                    placeholder="University Roll Number"
-                    className="w-full py-3 px-4 text-center text-sm font-mono font-bold text-alix-indigo placeholder-alix-slate-400 bg-white border-2 border-emerald-500 rounded-xl focus:ring-2 focus:ring-emerald-200 outline-none uppercase tracking-wider"
+                    placeholder="University Roll Number…"
+                    className="w-full py-3 px-4 text-center text-sm font-mono font-bold text-alix-indigo placeholder-alix-slate-400 bg-white border-2 border-emerald-500 rounded-xl focus:ring-4 focus:ring-emerald-200 outline-none uppercase tracking-wider"
                   />
-                  <GraduationCap className="w-4 h-4 text-emerald-600 absolute left-3.5 top-3.5" />
+                  <GraduationCap className="w-4 h-4 text-emerald-600 absolute left-3.5 top-3.5 pointer-events-none" aria-hidden="true" />
                 </div>
-                <p className="text-[10px] text-center text-alix-slate-400">
+                <p className="text-[11px] text-center text-slate-500">
                   Strictly 1 device per student. Verified against section roster.
                 </p>
               </div>
             ) : (
               /* Nickname / Display Name */
               <div>
+                <label htmlFor="student-nickname-input" className="sr-only">
+                  Your Name or Nickname
+                </label>
                 <input
+                  id="student-nickname-input"
+                  name="nickname"
                   type="text"
                   required
                   maxLength={24}
+                  autoComplete="nickname"
                   value={nickname}
                   onChange={(e) => {
                     setNickname(e.target.value);
                     if (error) setError(null);
                   }}
-                  placeholder="Enter Your Name or Nickname *"
-                  className="w-full py-3.5 px-4 text-center text-base font-black text-slate-900 placeholder-slate-400 bg-white border-2 border-slate-300 rounded-xl focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 outline-none transition-all shadow-inner"
+                  placeholder="Your name or nickname…"
+                  className="w-full py-3.5 px-4 text-center text-base font-bold text-slate-900 placeholder-slate-400 bg-white border-2 border-slate-300 rounded-xl focus:border-[#46178F] focus:ring-4 focus:ring-[#46178F]/15 outline-none transition-[border-color,box-shadow] duration-150 shadow-inner"
                 />
               </div>
             )}
@@ -398,26 +413,30 @@ export const JoinPage: React.FC = () => {
             {/* Mascot Avatar Mini Bar */}
             <div className="pt-1">
               <div className="flex items-center justify-between mb-1.5 px-1">
-                <span className="text-[11px] font-bold text-alix-slate-500 uppercase tracking-wider">
+                <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                   Mascot
                 </span>
                 <button
                   type="button"
                   onClick={handleRandomizeAvatar}
-                  className="text-[11px] font-bold text-alix-violet-600 hover:text-alix-violet-800 flex items-center gap-1 cursor-pointer"
+                  aria-label="Choose a random mascot avatar"
+                  className="text-[11px] font-bold text-[#46178F] hover:underline flex items-center gap-1 cursor-pointer min-h-[28px] px-1.5 rounded"
                 >
-                  <Shuffle className="w-3 h-3" />
+                  <Shuffle className="w-3 h-3" aria-hidden="true" />
                   <span>Random</span>
                 </button>
               </div>
 
-              <div className="flex items-center justify-center gap-2">
+              <div className="flex items-center justify-center gap-2" role="radiogroup" aria-label="Select mascot avatar">
                 {ALIX_AVATARS.slice(0, 5).map((av) => (
                   <button
                     key={av.id}
                     type="button"
+                    role="radio"
+                    aria-checked={selectedAvatar.id === av.id}
+                    aria-label={`Select ${av.name} avatar`}
                     onClick={() => setSelectedAvatar(av)}
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center p-0.5 transition-all cursor-pointer ${
+                    className={`w-11 h-11 rounded-xl flex items-center justify-center p-0.5 transition-[transform,box-shadow] duration-150 cursor-pointer ${
                       selectedAvatar.id === av.id
                         ? 'ring-3 ring-alix-violet-600 scale-110 shadow-md'
                         : 'opacity-60 hover:opacity-100 hover:scale-105'

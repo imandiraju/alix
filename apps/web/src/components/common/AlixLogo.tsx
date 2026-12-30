@@ -43,20 +43,23 @@ export const AlixLogo: React.FC<AlixLogoProps> = ({
 
   if (iconOnly) {
     return (
-      <div className={`inline-flex items-center font-heading font-black tracking-tight leading-none select-none ${className}`}>
+      <div
+        translate="no"
+        className={`inline-flex items-center font-heading font-black tracking-tight leading-none select-none ${className}`}
+      >
         <span className={textColor}>A</span>
-        <span className="text-[#00D2D3] animate-bounce ml-0.5">!</span>
+        <span className="text-[#00D2D3] ml-0.5">!</span>
       </div>
     );
   }
 
   return (
-    <div className={`inline-flex flex-col select-none ${className}`}>
+    <div translate="no" className={`inline-flex flex-col select-none ${className}`}>
       <div className="flex items-center leading-none">
         <span className={`font-heading font-black tracking-tight leading-none ${textColor} ${textSizes[size]}`}>
           ALIX
         </span>
-        <span className={`font-heading font-black tracking-tight leading-none text-[#00D2D3] animate-bounce ml-0.5 ${textSizes[size]}`}>
+        <span className={`font-heading font-black tracking-tight leading-none text-[#00D2D3] ml-0.5 transition-transform duration-150 group-hover:scale-110 ${textSizes[size]}`}>
           !
         </span>
         {showEduBadge && (

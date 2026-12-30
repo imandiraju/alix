@@ -8,6 +8,17 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  @media (pointer: fine) {
+    html {
+      overscroll-behavior: none;
+    }
+  }
+
   body {
     background-color: #F3F3F3;
     color: #252525;
@@ -17,83 +28,184 @@
     line-height: 1.5;
     margin: 0;
     padding: 0;
+    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    caret-color: #46178F;
+  }
+
+  ::selection {
+    background-color: #46178F;
+    color: #FFFFFF;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    color: inherit;
+    text-wrap: balance;
+    scroll-margin-top: 5rem;
   }
 
   h1 {
     font-size: 1.625rem; /* 26px */
     font-weight: 700;
     line-height: 1.25;
-    color: inherit;
   }
 
   h2 {
     font-size: 1.125rem; /* 18px */
     font-weight: 600;
     line-height: 1.35;
-    color: inherit;
   }
 
   h3 {
     font-size: 1rem; /* 16px */
     font-weight: 600;
     line-height: 1.4;
-    color: inherit;
   }
 
-  /* Sharp focus rings */
+  p {
+    text-wrap: pretty;
+  }
+
+  /* Native mobile touch ergonomics — removes 300ms double-tap zoom delay */
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* High-contrast keyboard focus rings (visible on keyboard nav, clean on mouse click) */
   :focus-visible {
     outline: 2px solid #46178F;
     outline-offset: 2px;
+  }
+
+  /* Underline legibility */
+  a {
+    text-underline-offset: 3px;
+  }
+
+  /* Subtle, palette-matched scrollbars on desktop */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(70, 23, 143, 0.22);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(70, 23, 143, 0.38);
   }
 }
 
 @layer components {
   /* =========================================================================
-   * Kahoot-Inspired Tactile 3D Buttons & Cards System
-   * Physical depth, crisp borders, and push-down tactile feedback
+   * ALIX Tactile Button & Surface System
+   * Explicit GPU-composited transitions, press feedback, hover-gated polish,
+   * and full prefers-reduced-motion compliance.
    * ========================================================================= */
 
+  .alix-skip-link {
+    @apply sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-[#46178F] focus:text-white focus:font-heading focus:font-bold focus:text-sm focus:shadow-lg;
+  }
+
   .btn-tactile-primary {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#46178F] hover:bg-[#3D147D] text-white font-heading font-black text-sm rounded-xl border-b-4 border-[#2D0F5E] active:border-b-0 active:translate-y-1 transition-all duration-75 shadow-sm cursor-pointer select-none disabled:opacity-50 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-[#46178F] text-white font-heading font-bold text-sm rounded-xl shadow-[0_3px_0_#2D0F5E] transition-[transform,background-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:translate-y-[2px] active:shadow-[0_1px_0_#2D0F5E] cursor-pointer select-none disabled:opacity-50 disabled:pointer-events-none;
   }
 
   .btn-tactile-secondary {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white font-heading font-black text-sm rounded-xl border-b-4 border-slate-950 active:border-b-0 active:translate-y-1 transition-all duration-75 shadow-sm cursor-pointer select-none disabled:opacity-50 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-slate-800 text-white font-heading font-bold text-sm rounded-xl shadow-[0_3px_0_#0F172A] transition-[transform,background-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:translate-y-[2px] active:shadow-[0_1px_0_#0F172A] cursor-pointer select-none disabled:opacity-50 disabled:pointer-events-none;
   }
 
   .btn-tactile-white {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2 bg-white hover:bg-slate-50 text-slate-800 font-heading font-black text-sm rounded-xl border border-slate-300 border-b-4 border-b-slate-400 active:border-b active:translate-y-1 transition-all duration-75 shadow-sm cursor-pointer select-none disabled:opacity-50 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-white text-slate-800 font-heading font-bold text-sm rounded-xl border border-slate-300 shadow-[0_3px_0_#CBD5E1] transition-[transform,background-color,border-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:translate-y-[2px] active:shadow-[0_1px_0_#CBD5E1] cursor-pointer select-none disabled:opacity-50 disabled:pointer-events-none;
   }
 
   .btn-tactile-blue {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#1368CE] hover:bg-[#0E58B3] text-white font-heading font-black text-sm rounded-xl border-b-4 border-[#093D7E] active:border-b-0 active:translate-y-1 transition-all duration-75 shadow-sm cursor-pointer select-none disabled:opacity-50 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-[#1368CE] text-white font-heading font-bold text-sm rounded-xl shadow-[0_3px_0_#093D7E] transition-[transform,background-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:translate-y-[2px] active:shadow-[0_1px_0_#093D7E] cursor-pointer select-none disabled:opacity-50 disabled:pointer-events-none;
   }
 
   .btn-tactile-green {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#26890C] hover:bg-[#20740A] text-white font-heading font-black text-sm rounded-xl border-b-4 border-[#175407] active:border-b-0 active:translate-y-1 transition-all duration-75 shadow-sm cursor-pointer select-none disabled:opacity-50 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-[#26890C] text-white font-heading font-bold text-sm rounded-xl shadow-[0_3px_0_#175407] transition-[transform,background-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:translate-y-[2px] active:shadow-[0_1px_0_#175407] cursor-pointer select-none disabled:opacity-50 disabled:pointer-events-none;
   }
 
   .btn-tactile-red {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#E21B3C] hover:bg-[#C91433] text-white font-heading font-black text-sm rounded-xl border-b-4 border-[#990F26] active:border-b-0 active:translate-y-1 transition-all duration-75 shadow-sm cursor-pointer select-none disabled:opacity-50 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-[#E21B3C] text-white font-heading font-bold text-sm rounded-xl shadow-[0_3px_0_#990F26] transition-[transform,background-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:translate-y-[2px] active:shadow-[0_1px_0_#990F26] cursor-pointer select-none disabled:opacity-50 disabled:pointer-events-none;
   }
 
   .btn-tactile-amber {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#D89E00] hover:bg-[#B88600] text-white font-heading font-black text-sm rounded-xl border-b-4 border-[#8A6500] active:border-b-0 active:translate-y-1 transition-all duration-75 shadow-sm cursor-pointer select-none disabled:opacity-50 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-[#D89E00] text-white font-heading font-bold text-sm rounded-xl shadow-[0_3px_0_#8A6500] transition-[transform,background-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:translate-y-[2px] active:shadow-[0_1px_0_#8A6500] cursor-pointer select-none disabled:opacity-50 disabled:pointer-events-none;
   }
 
-  /* Tactile Solid Cards */
+  /* Tactile Solid Cards — unified border + subtle bottom elevation */
   .card-tactile {
-    @apply bg-white rounded-2xl border-2 border-slate-200 shadow-[0_4px_0_#E2E8F0] transition-all;
+    @apply bg-white rounded-2xl border border-slate-200 shadow-[0_2px_8px_rgba(30,27,75,0.06)] transition-[transform,border-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)];
   }
 
   .card-tactile-interactive {
-    @apply bg-white rounded-2xl border-2 border-slate-200 shadow-[0_4px_0_#CBD5E1] hover:border-violet-400 hover:shadow-[0_6px_0_#A78BFA] hover:-translate-y-0.5 transition-all duration-150 cursor-pointer;
+    @apply bg-white rounded-2xl border border-slate-200 shadow-[0_2px_8px_rgba(30,27,75,0.06)] transition-[transform,border-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer;
   }
 
   /* Crisp Input Styles */
   .input-tactile {
-    @apply px-4 py-3 bg-white rounded-xl border-2 border-slate-300 text-slate-900 font-semibold placeholder-slate-400 outline-none focus:border-violet-600 focus:ring-2 focus:ring-violet-200 transition-all text-sm;
+    @apply px-4 py-3 bg-white rounded-xl border border-slate-300 text-slate-900 font-medium placeholder-slate-400 outline-none focus-visible:border-[#46178F] focus-visible:ring-4 focus-visible:ring-[#46178F]/15 focus:border-[#46178F] focus:ring-4 focus:ring-[#46178F]/15 transition-[border-color,box-shadow,background-color] duration-150 text-sm;
+  }
+
+  /* Safe-area bottom padding utility for mobile full-screen layouts */
+  .pb-safe {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+}
+
+/* Pointer-fine hover gating so touch devices never get stuck hover states */
+@media (hover: hover) and (pointer: fine) {
+  .btn-tactile-primary:hover { background-color: #3D147D; }
+  .btn-tactile-secondary:hover { background-color: #334155; }
+  .btn-tactile-white:hover { background-color: #F8FAFC; border-color: #94A3B8; }
+  .btn-tactile-blue:hover { background-color: #0E58B3; }
+  .btn-tactile-green:hover { background-color: #20740A; }
+  .btn-tactile-red:hover { background-color: #C91433; }
+  .btn-tactile-amber:hover { background-color: #B88600; }
+
+  .card-tactile-interactive:hover {
+    border-color: #A78BFA;
+    box-shadow: 0 8px 20px rgba(70, 23, 143, 0.1);
+    transform: translateY(-2px);
+  }
+}
+
+/* Global reduced-motion respect (gentler opacity-only feedback, zero jitter) */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .btn-tactile-primary:active,
+  .btn-tactile-secondary:active,
+  .btn-tactile-white:active,
+  .btn-tactile-blue:active,
+  .btn-tactile-green:active,
+  .btn-tactile-red:active,
+  .btn-tactile-amber:active,
+  .card-tactile-interactive:hover {
+    transform: none !important;
   }
 }

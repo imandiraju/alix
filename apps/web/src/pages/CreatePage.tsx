@@ -492,9 +492,10 @@ export const CreatePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setTemplateBanner(null)}
-                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label="Dismiss template notice"
+                className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-700 hover:bg-purple-100 cursor-pointer transition-colors"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
           )}
@@ -553,16 +554,19 @@ export const CreatePage: React.FC = () => {
                 disabled={isSaving}
                 className="btn-tactile-green"
               >
-                <Save className="w-4 h-4" />
-                <span>{isSaving ? 'Saving...' : isEditMode ? 'Update Activity' : 'Save Activity'}</span>
+                <Save className="w-4 h-4" aria-hidden="true" />
+                <span>{isSaving ? 'Saving…' : isEditMode ? 'Update Activity' : 'Save Activity'}</span>
               </button>
             </div>
           </div>
 
           {/* Error Banner */}
           {errorMessage && (
-            <div className="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+            <div
+              role="alert"
+              className="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" aria-hidden="true" />
               <span>{errorMessage}</span>
             </div>
           )}

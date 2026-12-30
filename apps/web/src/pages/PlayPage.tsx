@@ -942,8 +942,36 @@ export const PlayPage: React.FC = () => {
   const myRank = myEntry?.rank ?? 1;
   const myDisplayScore = typeof myEntry?.score === 'number' ? myEntry.score : score;
 
+  // Desktop keyboard shortcuts (1-4 to pick/toggle option, Enter to submit multi-select)
+  useEffect(() => {
+    if (phase !== 'answering') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+      const keyNum = Number(e.key);
+      if (keyNum >= 1 && keyNum <= currentQuestion.options.length) {
+        const idx = keyNum - 1;
+        if (isMultiSelect) {
+          handleToggleMultiOption(idx);
+        } else if (selectedIndex === null) {
+          handleSelectOption(idx);
+        }
+      } else if (e.key === 'Enter' && isMultiSelect && selectedIndices.length > 0) {
+        e.preventDefault();
+        handleSubmitMultiAnswer();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [phase, currentQuestion.options.length, isMultiSelect, selectedIndex, selectedIndices]);
+
   return (
-    <div className="min-h-screen flex flex-col justify-between bg-gradient-to-br from-[#46178F] via-[#350F6E] to-[#1E0938] text-white select-none relative overflow-hidden">
+    <div className="min-h-screen flex flex-col justify-between bg-gradient-to-br from-[#46178F] via-[#350F6E] to-[#1E0938] text-white select-none relative overflow-x-clip pb-safe">
+      <a href="#main-content" className="alix-skip-link">
+        Skip to game area
+      </a>
       {/* Subtle backdrop glows */}
       <div className="absolute -top-32 -left-32 w-80 h-80 bg-white/[0.04] rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -bottom-32 -right-32 w-96 h-96 bg-alix-cyan-400/[0.06] rounded-full blur-3xl pointer-events-none" />
@@ -1012,28 +1040,31 @@ export const PlayPage: React.FC = () => {
           )}
 
           {streak > 1 && (
-            <div className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-500 to-rose-500 text-white text-xs font-black shadow-md animate-bounce">
-              <Flame className="w-3.5 h-3.5 fill-current" />
+            <div className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-500 to-rose-500 text-white text-xs font-black shadow-md tabular-nums">
+              <Flame className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
               <span>{streak}x Streak</span>
             </div>
           )}
 
-          <div className="px-3.5 py-1.5 rounded-full bg-white/15 border border-white/20 text-xs font-black tracking-wider shadow-inner flex items-center gap-1.5">
-            <Trophy className="w-3.5 h-3.5 text-amber-300" />
+          <div
+            aria-live="polite"
+            className="px-3.5 py-1.5 rounded-full bg-white/15 border border-white/20 text-xs font-black tracking-wider shadow-inner flex items-center gap-1.5 tabular-nums"
+          >
+            <Trophy className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
             <span className="font-mono text-white text-sm">{score.toLocaleString()}</span>
-            <span className="text-[10px] text-white/70">PTS</span>
+            <span className="text-[10px] text-white/75">PTS</span>
           </div>
         </div>
       </header>
 
       {/* Main Game Arena */}
-      <main className="flex-1 flex flex-col justify-center max-w-4xl w-full mx-auto p-4 sm:p-6 z-10">
+      <main id="main-content" className="flex-1 flex flex-col justify-center max-w-4xl w-full mx-auto p-4 sm:p-6 z-10">
         {/* Phase: Waiting in Lobby */}
         {phase === 'waiting' && (
           <div className="text-center max-w-md mx-auto space-y-6 animate-scale-in py-8">
             <div className="relative inline-block">
               <div
-                className={`w-24 h-24 sm:w-28 sm:h-28 rounded-3xl bg-gradient-to-tr ${avatar.bgGradient} flex items-center justify-center mx-auto shadow-2xl ring-4 ring-white/20 p-2 animate-bounce`}
+                className={`w-24 h-24 sm:w-28 sm:h-28 rounded-3xl bg-gradient-to-tr ${avatar.bgGradient} flex items-center justify-center mx-auto shadow-2xl ring-4 ring-white/20 p-2`}
               >
                 <RenderAvatarSvg avatarId={avatar.id} size={72} />
               </div>
@@ -1132,10 +1163,27 @@ export const PlayPage: React.FC = () => {
         {/* Phase: Answering Question */}
         {phase === 'answering' && (
           <div className="w-full space-y-4 animate-scale-in">
+            {/* Slim Progress Track */}
+            <div
+              role="progressbar"
+              aria-label={`Question ${currentQuestion.index} of ${currentQuestion.total}`}
+              aria-valuenow={currentQuestion.index}
+              aria-valuemin={1}
+              aria-valuemax={Math.max(1, currentQuestion.total)}
+              className="h-1.5 w-full rounded-full bg-white/15 overflow-hidden"
+            >
+              <div
+                className="h-full bg-[#00D2D3] rounded-full transition-[width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]"
+                style={{
+                  width: `${Math.min(100, Math.round((currentQuestion.index / Math.max(1, currentQuestion.total)) * 100))}%`,
+                }}
+              />
+            </div>
+
             {/* Header: Progress & Timer */}
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="px-3 py-1 rounded-full bg-white/15 border border-white/20 text-xs font-black text-white tracking-wider">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="px-3 py-1 rounded-full bg-white/15 border border-white/20 text-xs font-black text-white tracking-wider tabular-nums shrink-0">
                   Question {currentQuestion.index} of {currentQuestion.total}
                 </span>
                 {isTeamMode && (

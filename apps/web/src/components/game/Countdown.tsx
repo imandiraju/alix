@@ -11,7 +11,8 @@ export const Countdown: React.FC<CountdownProps> = ({
   totalSeconds,
   size = 'md',
 }) => {
-  const percentage = Math.max(0, Math.min(100, (secondsRemaining / totalSeconds) * 100));
+  const safeTotal = Math.max(1, totalSeconds);
+  const percentage = Math.max(0, Math.min(100, (secondsRemaining / safeTotal) * 100));
   const isUrgent = secondsRemaining <= 5 && secondsRemaining > 0;
 
   const sizeConfigs = {
@@ -26,17 +27,22 @@ export const Countdown: React.FC<CountdownProps> = ({
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (percentage / 100) * circumference;
 
-  // Colors: shifts to Coral when urgent
-  const strokeColor = isUrgent ? '#F97316' : '#7C3AED';
+  const strokeColor = isUrgent ? '#E21B3C' : '#46178F';
 
   return (
     <div
+      role="timer"
+      aria-label={`${secondsRemaining} seconds remaining`}
       className={`relative inline-flex items-center justify-center select-none ${
-        isUrgent ? 'animate-pulse' : ''
+        isUrgent ? 'motion-safe:animate-pulse' : ''
       }`}
       style={{ width: diameter, height: diameter }}
     >
-      <svg className="w-full h-full -rotate-90 transform" viewBox={`0 0 ${diameter} ${diameter}`}>
+      <svg
+        aria-hidden="true"
+        className="w-full h-full -rotate-90 transform"
+        viewBox={`0 0 ${diameter} ${diameter}`}
+      >
         {/* Track Circle */}
         <circle
           cx={diameter / 2}
@@ -57,14 +63,14 @@ export const Countdown: React.FC<CountdownProps> = ({
           strokeDashoffset={strokeDashoffset}
           strokeLinecap="round"
           fill="transparent"
-          className="transition-all duration-300 ease-linear"
+          className="transition-[stroke-dashoffset,stroke] duration-300 ease-linear"
         />
       </svg>
 
-      {/* Center Countdown Digits */}
+      {/* Center Countdown Digits (tabular-nums prevents digit width jitter) */}
       <div
-        className={`absolute inset-0 flex items-center justify-center font-mono ${textClass} ${
-          isUrgent ? 'text-alix-coral-500' : 'text-alix-indigo'
+        className={`absolute inset-0 flex items-center justify-center font-mono tabular-nums ${textClass} ${
+          isUrgent ? 'text-[#E21B3C]' : 'text-alix-indigo'
         }`}
       >
         {secondsRemaining}

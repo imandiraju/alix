@@ -295,14 +295,14 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
     setIsGenerating(true);
     setGeneratedQuiz(null);
     setLbTelemetry(null);
-    setGenerationStep('Step 1/3: 🔍 Extracting pedagogical concepts & boundary conditions...');
+    setGenerationStep('Step 1/3: Extracting pedagogical concepts & boundary conditions…');
 
     const step2Timer = setTimeout(() => {
-      setGenerationStep('Step 2/3: ⚡ Routing via ALIX Load Balancer to AI Neural Engine...');
+      setGenerationStep('Step 2/3: Routing via ALIX Load Balancer to AI Neural Engine…');
     }, 1500);
 
     const step3Timer = setTimeout(() => {
-      setGenerationStep('Step 3/3: 🎨 Verifying answers & balancing cognitive distractors...');
+      setGenerationStep('Step 3/3: Verifying answers & balancing cognitive distractors…');
     }, 4500);
 
     try {
@@ -354,41 +354,47 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ai-studio-modal-title"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto select-none"
+      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto overscroll-contain select-none"
     >
-      <div className="w-full max-w-3xl bg-white rounded-3xl border-2 border-slate-300 shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-scale-in">
-        {/* Modal Top Header (Clean Kahoot-Grade Header) */}
-        <div className="px-6 py-4 bg-white border-b-2 border-slate-200 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-violet-600 text-white flex items-center justify-center shadow-md border-b-2 border-violet-800">
-              <Sparkles className="w-5 h-5 text-amber-300" />
+      <div className="w-full max-w-3xl bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-scale-in">
+        {/* Modal Top Header */}
+        <div className="px-6 py-4 bg-white border-b border-slate-200 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-[#46178F] text-white flex items-center justify-center shadow-[0_3px_0_#2D0F5E] shrink-0">
+              <Sparkles className="w-5 h-5 text-amber-300" aria-hidden="true" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="font-heading font-black text-lg sm:text-xl text-slate-900 tracking-tight">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2
+                  id="ai-studio-modal-title"
+                  className="font-heading font-black text-lg sm:text-xl text-slate-900 tracking-tight"
+                >
                   ALIX AI Quiz Studio
                 </h2>
                 <span className="px-2 py-0.5 rounded-lg bg-amber-100 border border-amber-300 text-amber-900 font-extrabold text-[10px] uppercase tracking-wider">
                   Enterprise
                 </span>
               </div>
-              <p className="text-xs font-semibold text-slate-500">
+              <p className="text-xs font-semibold text-slate-500 truncate">
                 Automated Question Synthesis • ALIX AI Pedagogical Engine
               </p>
             </div>
           </div>
 
-          <div className="relative group">
+          <div className="relative group shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition-all cursor-pointer border border-slate-300 active:scale-95"
-              aria-label="Close dialog"
+              className="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center justify-center transition-colors duration-150 cursor-pointer border border-slate-300 active:scale-95"
+              aria-label="Close AI Quiz Studio dialog"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
             <span className="absolute -bottom-8 right-0 bg-slate-900 text-white text-[10px] font-bold px-2 py-0.5 rounded shadow pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10">
               Close [Esc]
@@ -397,7 +403,7 @@ export const AiQuizStudioModal: React.FC<AiQuizStudioModalProps> = ({
         </div>
 
         {/* Modal Content Body */}
-        <div className="p-6 overflow-y-auto space-y-6 flex-1 bg-slate-50">
+        <div className="p-6 overflow-y-auto overscroll-contain space-y-6 flex-1 bg-slate-50">
           {!hasAiLicense ? (
             /* ==============================================================
              * Institutional License Required Paywall Screen
