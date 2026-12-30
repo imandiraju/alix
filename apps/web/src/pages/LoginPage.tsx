@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import AlixLogo from '../components/common/AlixLogo';
 import { useAuth } from '../context/AuthContext';
@@ -14,64 +14,114 @@ import {
   EyeOff,
 } from 'lucide-react';
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { login, sendOtp, verifyOtp } = useAuth();
+  const { isAuthenticated, login, sendOtp, verifyOtp } = useAuth();
 
   const redirectPath = searchParams.get('redirect') || '/dashboard';
+  const initialEmail = searchParams.get('email') || '';
 
   const [authMode, setAuthMode] = useState<'otp' | 'password'>('password');
   const [otpStep, setOtpStep] = useState<'request' | 'verify'>('request');
   const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
   const [resendCooldown, setResendCooldown] = useState(0);
 
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
 
-  const handleRequestOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!email.trim()) {
-      setError('Enter your email address.');
+  // Redirect if already signed in
+  useEffect(() => {
+    if (isAuthenticated) {
+      navigate(redirectPath, { replace: true });
+    }
+  }, [isAuthenticated, navigate, redirectPath]);
+
+  // Leak-free resend cooldown timer
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const id = window.setTimeout(() => setResendCooldown((prev) => Math.max(0, prev - 1)), 1000);
+    return () => window.clearTimeout(id);
+  }, [resendCooldown]);
+
+  const clearError = () => {
+    setError(null);
+    setErrorCode(null);
+  };
+
+  const handleRequestOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const cleanedEmail = email.trim();
+    if (!cleanedEmail || !EMAIL_REGEX.test(cleanedEmail)) {
+      setError('Please enter a valid email address.');
+      setErrorCode(null);
       return;
     }
 
     setIsLoading(true);
-    setError(null);
+    clearError();
     try {
-      await sendOtp(email);
+      await sendOtp(cleanedEmail, 'login');
+      setOtpDigits(['', '', '', '', '', '']);
       setOtpStep('verify');
       setResendCooldown(30);
-
-      const timer = setInterval(() => {
-        setResendCooldown((prev) => {
-          if (prev <= 1) {
-            clearInterval(timer);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
     } catch (err: any) {
       setError(err.message || 'Failed to send code. Please retry.');
+      setErrorCode(err.code || null);
+      if (typeof err.retryAfter === 'number' && err.retryAfter > 0) {
+        setResendCooldown(err.retryAfter);
+      }
     } finally {
       setIsLoading(false);
     }
   };
 
   const handleOtpDigitChange = (index: number, val: string) => {
-    const cleaned = val.replace(/\D/g, '').slice(-1);
+    const digitsOnly = val.replace(/\D/g, '');
+    clearError();
+
+    // Handle multi-digit paste/autofill directly into an input
+    if (digitsOnly.length > 1) {
+      const next = ['', '', '', '', '', ''];
+      digitsOnly
+        .slice(0, 6)
+        .split('')
+        .forEach((d, idx) => {
+          next[idx] = d;
+        });
+      setOtpDigits(next);
+      const focusIdx = Math.min(digitsOnly.length, 5);
+      document.getElementById(`otp-box-${focusIdx}`)?.focus();
+      return;
+    }
+
+    const cleaned = digitsOnly.slice(-1);
     const updated = [...otpDigits];
     updated[index] = cleaned;
     setOtpDigits(updated);
-    setError(null);
 
     if (cleaned && index < 5) {
       document.getElementById(`otp-box-${index + 1}`)?.focus();
     }
+  };
+
+  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (!pasted) return;
+    e.preventDefault();
+    const next = ['', '', '', '', '', ''];
+    pasted.split('').forEach((d, idx) => {
+      next[idx] = d;
+    });
+    setOtpDigits(next);
+    clearError();
+    document.getElementById(`otp-box-${Math.min(pasted.length, 5)}`)?.focus();
   };
 
   const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -85,20 +135,23 @@ export const LoginPage: React.FC = () => {
     const code = otpDigits.join('');
     if (code.length < 6) {
       setError('Enter the complete 6-digit code.');
+      setErrorCode(null);
       return;
     }
 
     setIsLoading(true);
-    setError(null);
+    clearError();
     try {
-      const result = await verifyOtp(email, code);
-      if (result.verified) {
-        navigate(redirectPath);
+      const result = await verifyOtp(email.trim(), code, 'login');
+      if (result.verified && result.user) {
+        navigate(redirectPath, { replace: true });
       } else {
-        setError('Invalid or expired code.');
+        setError('No account found with this email. Please sign up first.');
+        setErrorCode('ACCOUNT_NOT_FOUND');
       }
     } catch (err: any) {
       setError(err.message || 'Verification failed.');
+      setErrorCode(err.code || null);
     } finally {
       setIsLoading(false);
     }
@@ -106,25 +159,47 @@ export const LoginPage: React.FC = () => {
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) {
-      setError('Enter your email address.');
+    const cleanedEmail = email.trim();
+    if (!cleanedEmail || !EMAIL_REGEX.test(cleanedEmail)) {
+      setError('Please enter a valid email address.');
+      setErrorCode(null);
       return;
     }
     if (!password) {
       setError('Enter your password.');
+      setErrorCode(null);
       return;
     }
 
     setIsLoading(true);
-    setError(null);
+    clearError();
     try {
-      await login(email, password);
-      navigate(redirectPath);
+      await login(cleanedEmail, password);
+      navigate(redirectPath, { replace: true });
     } catch (err: any) {
       setError(err.message || 'Invalid credentials.');
+      setErrorCode(err.code || null);
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const renderErrorBanner = () => {
+    if (!error) return null;
+    return (
+      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium text-center space-y-2">
+        <p>{error}</p>
+        {errorCode === 'ACCOUNT_NOT_FOUND' && (
+          <Link
+            to={`/register?email=${encodeURIComponent(email.trim())}`}
+            className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-[#46178F] hover:bg-[#3A127A] text-white font-bold text-xs transition-colors"
+          >
+            <span>Sign up with this email</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -185,7 +260,7 @@ export const LoginPage: React.FC = () => {
               type="button"
               onClick={() => {
                 setAuthMode('password');
-                setError(null);
+                clearError();
               }}
               className={`py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                 authMode === 'password'
@@ -200,7 +275,7 @@ export const LoginPage: React.FC = () => {
               type="button"
               onClick={() => {
                 setAuthMode('otp');
-                setError(null);
+                clearError();
               }}
               className={`py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                 authMode === 'otp'
@@ -229,7 +304,10 @@ export const LoginPage: React.FC = () => {
                       <input
                         type="email"
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
+                        onChange={(e) => {
+                          setEmail(e.target.value);
+                          clearError();
+                        }}
                         placeholder="you@university.edu"
                         required
                         className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#46178F] focus:ring-4 focus:ring-[#46178F]/10 outline-none text-sm text-slate-900 placeholder-slate-400 transition-all"
@@ -237,11 +315,7 @@ export const LoginPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {error && (
-                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium text-center">
-                      {error}
-                    </div>
-                  )}
+                  {renderErrorBanner()}
 
                   <button
                     type="submit"
@@ -262,7 +336,11 @@ export const LoginPage: React.FC = () => {
                       </span>
                       <button
                         type="button"
-                        onClick={() => setOtpStep('request')}
+                        onClick={() => {
+                          setOtpStep('request');
+                          setOtpDigits(['', '', '', '', '', '']);
+                          clearError();
+                        }}
                         className="text-[11px] underline cursor-pointer"
                       >
                         Change
@@ -280,9 +358,11 @@ export const LoginPage: React.FC = () => {
                         id={`otp-box-${idx}`}
                         type="text"
                         inputMode="numeric"
-                        maxLength={1}
+                        autoComplete="one-time-code"
+                        maxLength={6}
                         value={digit}
                         onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
+                        onPaste={handleOtpPaste}
                         onKeyDown={(e) => handleOtpKeyDown(idx, e)}
                         className="w-11 h-12 text-center text-xl font-mono font-bold rounded-xl border-2 border-slate-200 bg-slate-50 focus:bg-white focus:border-[#46178F] focus:ring-4 focus:ring-[#46178F]/10 outline-none text-[#46178F] transition-all"
                         autoFocus={idx === 0}
@@ -290,11 +370,7 @@ export const LoginPage: React.FC = () => {
                     ))}
                   </div>
 
-                  {error && (
-                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium text-center">
-                      {error}
-                    </div>
-                  )}
+                  {renderErrorBanner()}
 
                   <button
                     type="submit"
@@ -308,8 +384,8 @@ export const LoginPage: React.FC = () => {
                   <div className="flex items-center justify-center text-xs pt-1">
                     <button
                       type="button"
-                      disabled={resendCooldown > 0}
-                      onClick={handleRequestOtp}
+                      disabled={resendCooldown > 0 || isLoading}
+                      onClick={() => handleRequestOtp()}
                       className="text-[#46178F] hover:underline font-semibold disabled:text-slate-400 flex items-center gap-1 cursor-pointer"
                     >
                       <RotateCcw className="w-3 h-3" />
@@ -335,7 +411,10 @@ export const LoginPage: React.FC = () => {
                   <input
                     type="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      clearError();
+                    }}
                     placeholder="you@university.edu"
                     required
                     autoFocus
@@ -353,7 +432,7 @@ export const LoginPage: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setAuthMode('otp');
-                      setError(null);
+                      clearError();
                     }}
                     className="text-xs text-[#46178F] hover:underline cursor-pointer font-medium"
                   >
@@ -367,7 +446,10 @@ export const LoginPage: React.FC = () => {
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      clearError();
+                    }}
                     placeholder="••••••••"
                     required
                     className="w-full pl-10 pr-11 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#46178F] focus:ring-4 focus:ring-[#46178F]/10 outline-none text-sm text-slate-900 placeholder-slate-400 transition-all"
@@ -383,11 +465,7 @@ export const LoginPage: React.FC = () => {
                 </div>
               </div>
 
-              {error && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium text-center">
-                  {error}
-                </div>
-              )}
+              {renderErrorBanner()}
 
               <button
                 type="submit"

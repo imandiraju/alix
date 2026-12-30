@@ -16,16 +16,31 @@ export interface UserProfile {
 export interface VerifyOtpResult {
   verified: boolean;
   user?: UserProfile;
+  verificationToken?: string;
+}
+
+export class AuthApiError extends Error {
+  code?: string;
+  retryAfter?: number;
+
+  constructor(message: string, code?: string, retryAfter?: number) {
+    super(message);
+    this.name = 'AuthApiError';
+    this.code = code;
+    this.retryAfter = retryAfter;
+  }
 }
 
 export interface AuthContextType {
   user: UserProfile | null;
   isAuthenticated: boolean;
   login: (email: string, password?: string) => Promise<boolean>;
-  sendOtp: (email: string) => Promise<{ success: boolean; code: string }>;
-  verifyOtp: (email: string, code: string) => Promise<VerifyOtpResult>;
+  sendOtp: (email: string, purpose: 'login' | 'register', name?: string) => Promise<{ success: boolean; code: string }>;
+  verifyOtp: (email: string, code: string, purpose: 'login' | 'register') => Promise<VerifyOtpResult>;
   pendingOtpCode: string | null;
-  register: (data: Omit<UserProfile, 'id' | 'role' | 'avatarInitials'> & { password?: string }) => Promise<boolean>;
+  register: (
+    data: Omit<UserProfile, 'id' | 'role' | 'avatarInitials'> & { password?: string; verificationToken?: string }
+  ) => Promise<boolean>;
   updateUser: (updatedUser: UserProfile, token?: string) => void;
   logout: () => void;
 }
@@ -34,7 +49,6 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const AUTH_STORAGE_KEY = 'alix_auth_teacher';
 const AUTH_TOKEN_KEY = 'alix_auth_token';
-const OTP_STORAGE_KEY = 'alix_pending_otp';
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<UserProfile | null>(() => {
@@ -46,24 +60,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   });
 
-  const [pendingOtpCode, setPendingOtpCode] = useState<string | null>(null);
+  const [pendingOtpCode] = useState<string | null>(null);
 
-  // Sync profile state with server on mount
+  const logout = () => {
+    setUser(null);
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+  };
+
+  // Sync profile state with server on mount and auto-clear stale/revoked tokens
   useEffect(() => {
     const token = localStorage.getItem(AUTH_TOKEN_KEY);
-    if (token) {
-      fetch(`${REALTIME_URL}/api/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-        .then((r) => r.json())
-        .then((d) => {
-          if (d.success && d.user) {
-            setUser(d.user);
-            localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(d.user));
-          }
-        })
-        .catch(() => {});
+    if (!token) {
+      // Clear orphaned user profile if JWT token is missing
+      if (localStorage.getItem(AUTH_STORAGE_KEY)) {
+        logout();
+      }
+      return;
     }
+
+    fetch(`${REALTIME_URL}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (r) => {
+        if (r.status === 401 || r.status === 404) {
+          logout();
+          return;
+        }
+        const d = await r.json();
+        if (d.success && d.user) {
+          setUser(d.user);
+          localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(d.user));
+        }
+      })
+      .catch(() => {
+        // Keep existing cached session while offline/restarting
+      });
   }, []);
 
   const login = async (email: string, password?: string): Promise<boolean> => {
@@ -82,19 +114,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return true;
     }
 
-    // Fail strictly with server error message
-    throw new Error(data.error || 'Invalid email or password.');
+    throw new AuthApiError(data.error || 'Invalid email or password.', data.code);
   };
 
   /**
    * Dispatches a 6-digit confirmation code via Google Apps Script Webhook.
+   * Enforces purpose ('login' requires existing account; 'register' requires unregistered email).
    */
-  const sendOtp = async (email: string, name?: string): Promise<{ success: boolean; code: string }> => {
+  const sendOtp = async (
+    email: string,
+    purpose: 'login' | 'register',
+    name?: string
+  ): Promise<{ success: boolean; code: string }> => {
     const cleanEmail = email.toLowerCase().trim();
     const res = await fetch(`${REALTIME_URL}/api/auth/send-otp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: cleanEmail, name }),
+      body: JSON.stringify({ email: cleanEmail, purpose, name }),
     });
 
     const data = await res.json();
@@ -102,25 +138,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: true, code: '' };
     }
 
-    throw new Error(data.error || 'Failed to dispatch verification code.');
+    throw new AuthApiError(data.error || 'Failed to dispatch verification code.', data.code, data.retryAfter);
   };
 
   /**
    * Validates the 6-digit OTP code against the server database.
    */
-  const verifyOtp = async (email: string, code: string): Promise<VerifyOtpResult> => {
+  const verifyOtp = async (
+    email: string,
+    code: string,
+    purpose: 'login' | 'register'
+  ): Promise<VerifyOtpResult> => {
     const cleanEmail = email.toLowerCase().trim();
     const cleanCode = code.trim();
 
     const res = await fetch(`${REALTIME_URL}/api/auth/verify-otp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: cleanEmail, code: cleanCode }),
+      body: JSON.stringify({ email: cleanEmail, code: cleanCode, purpose }),
     });
 
     const data = await res.json();
     if (!res.ok) {
-      throw new Error(data.error || 'Invalid or expired confirmation code.');
+      throw new AuthApiError(data.error || 'Invalid or expired confirmation code.', data.code);
     }
 
     if (data.verified) {
@@ -129,14 +169,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(data.user));
         if (data.token) localStorage.setItem(AUTH_TOKEN_KEY, data.token);
       }
-      return { verified: true, user: data.user };
+      return { verified: true, user: data.user, verificationToken: data.verificationToken };
     }
 
-    throw new Error(data.error || 'Invalid code.');
+    throw new AuthApiError(data.error || 'Invalid code.', data.code);
   };
 
   const register = async (
-    data: Omit<UserProfile, 'id' | 'role' | 'avatarInitials'> & { password?: string }
+    data: Omit<UserProfile, 'id' | 'role' | 'avatarInitials'> & { password?: string; verificationToken?: string }
   ): Promise<boolean> => {
     const res = await fetch(`${REALTIME_URL}/api/auth/register`, {
       method: 'POST',
@@ -155,19 +195,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return true;
     }
 
-    throw new Error(resData.error || 'Registration failed.');
+    throw new AuthApiError(resData.error || 'Registration failed.', resData.code);
   };
 
   const updateUser = (updatedUser: UserProfile, token?: string) => {
     setUser(updatedUser);
     localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updatedUser));
     if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
-  };
-
-  const logout = () => {
-    setUser(null);
-    localStorage.removeItem(AUTH_STORAGE_KEY);
-    localStorage.removeItem(AUTH_TOKEN_KEY);
   };
 
   return (

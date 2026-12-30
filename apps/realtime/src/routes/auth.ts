@@ -7,25 +7,92 @@ import { sendOtpEmail } from '../services/mailer.js';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'alix-edtech-secret-jwt-key-2026';
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const OTP_RESEND_COOLDOWN_MS = 25 * 1000;
+const MAX_OTP_ATTEMPTS = 5;
+
+function serializeTeacher(teacher: any) {
+  return {
+    id: teacher._id,
+    name: teacher.name,
+    email: teacher.email,
+    institution: teacher.institution,
+    department: teacher.department,
+    subjects: teacher.subjects,
+    role: teacher.role,
+    aiEnabled: teacher.role === 'admin' ? true : Boolean(teacher.aiEnabled),
+    avatarInitials: (teacher.name || 'ED')
+      .trim()
+      .split(/\s+/)
+      .map((n: string) => n[0])
+      .join('')
+      .toUpperCase()
+      .slice(0, 2),
+  };
+}
 
 // ─── Dispatch OTP via Google Apps Script ───────────────────────────────────────
 
 router.post('/send-otp', async (req: Request, res: Response) => {
   try {
-    const { email, name } = req.body;
-    if (!email) {
+    const { email, name, purpose: rawPurpose } = req.body;
+    if (!email || typeof email !== 'string') {
       return res.status(400).json({ error: 'Email address is required.' });
     }
 
     const cleanEmail = email.toLowerCase().trim();
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+
+    const purpose: 'login' | 'register' = rawPurpose === 'register' ? 'register' : 'login';
+    const existingTeacher = await Teacher.findOne({ email: cleanEmail });
+
+    // Strictly prevent sending login OTPs to unregistered accounts
+    if (purpose === 'login' && !existingTeacher) {
+      return res.status(404).json({
+        error: 'No account found with this email. Please sign up first.',
+        code: 'ACCOUNT_NOT_FOUND',
+      });
+    }
+
+    // Strictly prevent sending signup OTPs for already-registered accounts
+    if (purpose === 'register' && existingTeacher) {
+      return res.status(409).json({
+        error: 'An account already exists with this email. Please log in instead.',
+        code: 'ACCOUNT_EXISTS',
+      });
+    }
+
+    // Cooldown guard to prevent email spam
+    const latestOtp = await OtpToken.findOne({ email: cleanEmail, purpose }).sort({ createdAt: -1 });
+    if (latestOtp) {
+      const elapsedMs = Date.now() - new Date(latestOtp.createdAt).getTime();
+      if (elapsedMs < OTP_RESEND_COOLDOWN_MS) {
+        const retryAfter = Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsedMs) / 1000);
+        return res.status(429).json({
+          error: `Please wait ${retryAfter}s before requesting a new code.`,
+          code: 'OTP_COOLDOWN',
+          retryAfter,
+        });
+      }
+    }
+
     const code = Math.floor(100000 + Math.random() * 900000).toString();
 
-    // Clean up any old OTPs for this email and save new one
-    await OtpToken.deleteMany({ email: cleanEmail });
-    await new OtpToken({ email: cleanEmail, code }).save();
+    // Clean up old OTPs for this email & purpose and save new one
+    await OtpToken.deleteMany({ email: cleanEmail, purpose });
+    const savedOtp = await new OtpToken({ email: cleanEmail, code, purpose, attempts: 0 }).save();
 
     // Dispatch email via Google Apps Script Webhook
-    await sendOtpEmail(cleanEmail, code, name);
+    const recipientName = existingTeacher?.name || (typeof name === 'string' && name.trim()) || 'Educator';
+    const sent = await sendOtpEmail(cleanEmail, code, recipientName);
+    if (!sent) {
+      await OtpToken.deleteOne({ _id: savedOtp._id });
+      return res.status(502).json({
+        error: 'Could not deliver verification email right now. Please try again in a moment.',
+      });
+    }
 
     return res.json({
       success: true,
@@ -41,55 +108,91 @@ router.post('/send-otp', async (req: Request, res: Response) => {
 
 router.post('/verify-otp', async (req: Request, res: Response) => {
   try {
-    const { email, code } = req.body;
+    const { email, code, purpose: rawPurpose } = req.body;
     if (!email || !code) {
       return res.status(400).json({ error: 'Email and 6-digit code are required.' });
     }
 
     const cleanEmail = email.toLowerCase().trim();
-    const cleanCode = code.toString().trim();
-
-    const record = await OtpToken.findOne({ email: cleanEmail, code: cleanCode });
-    if (!record) {
-      return res.status(400).json({ error: 'Invalid or expired confirmation code. Please check your inbox or request a new code.' });
+    const cleanCode = code.toString().replace(/\D/g, '').trim();
+    if (!EMAIL_REGEX.test(cleanEmail) || cleanCode.length !== 6) {
+      return res.status(400).json({ error: 'Enter a valid email and 6-digit code.' });
     }
 
-    // Delete token once consumed
+    const purpose: 'login' | 'register' = rawPurpose === 'register' ? 'register' : 'login';
+
+    const record = await OtpToken.findOne({ email: cleanEmail, purpose }).sort({ createdAt: -1 });
+    if (!record) {
+      return res.status(400).json({
+        error: 'Verification code expired or not found. Please request a new code.',
+      });
+    }
+
+    if ((record.attempts || 0) >= MAX_OTP_ATTEMPTS) {
+      await OtpToken.deleteOne({ _id: record._id });
+      return res.status(429).json({
+        error: 'Too many invalid attempts. Please request a fresh 6-digit code.',
+      });
+    }
+
+    if (record.code !== cleanCode) {
+      record.attempts = (record.attempts || 0) + 1;
+      await record.save();
+      const remaining = MAX_OTP_ATTEMPTS - record.attempts;
+      return res.status(400).json({
+        error:
+          remaining > 0
+            ? `Incorrect confirmation code (${remaining} ${remaining === 1 ? 'try' : 'tries'} left).`
+            : 'Too many invalid attempts. Please request a fresh 6-digit code.',
+      });
+    }
+
+    // Valid code — consume immediately
     await OtpToken.deleteOne({ _id: record._id });
 
-    // Check if teacher exists (for quick login)
     const teacher = await Teacher.findOne({ email: cleanEmail });
-    if (teacher) {
+
+    if (purpose === 'login') {
+      if (!teacher) {
+        return res.status(404).json({
+          error: 'No account found with this email. Please sign up first.',
+          code: 'ACCOUNT_NOT_FOUND',
+        });
+      }
+
       const token = jwt.sign(
         { id: teacher._id, email: teacher.email, role: teacher.role },
         JWT_SECRET,
         { expiresIn: '7d' }
       );
+
       return res.json({
         success: true,
         verified: true,
         token,
-        user: {
-          id: teacher._id,
-          name: teacher.name,
-          email: teacher.email,
-          institution: teacher.institution,
-          department: teacher.department,
-          subjects: teacher.subjects,
-          role: teacher.role,
-          aiEnabled: teacher.role === 'admin' ? true : Boolean(teacher.aiEnabled),
-          avatarInitials: teacher.name
-            .split(' ')
-            .map((n: string) => n[0])
-            .join('')
-            .toUpperCase()
-            .slice(0, 2),
-        },
+        user: serializeTeacher(teacher),
       });
     }
 
-    // If new user registering
-    return res.json({ success: true, verified: true });
+    // Registration email verification flow
+    if (teacher) {
+      return res.status(409).json({
+        error: 'An account already exists with this email. Please log in instead.',
+        code: 'ACCOUNT_EXISTS',
+      });
+    }
+
+    const verificationToken = jwt.sign(
+      { email: cleanEmail, type: 'email_verified' },
+      JWT_SECRET,
+      { expiresIn: '15m' }
+    );
+
+    return res.json({
+      success: true,
+      verified: true,
+      verificationToken,
+    });
   } catch (err: any) {
     console.error('[Verify OTP Error]:', err);
     return res.status(500).json({ error: 'Verification failed.' });
@@ -100,15 +203,50 @@ router.post('/verify-otp', async (req: Request, res: Response) => {
 
 router.post('/register', async (req: Request, res: Response) => {
   try {
-    const { name, email, password, institution, department, subjects } = req.body;
+    const { name, email, password, institution, department, subjects, verificationToken } = req.body;
 
-    if (!name || !email || !password) {
+    if (!name?.trim() || !email?.trim() || !password) {
       return res.status(400).json({ error: 'Name, email, and password are required.' });
     }
 
-    const existing = await Teacher.findOne({ email: email.toLowerCase().trim() });
+    const cleanEmail = email.toLowerCase().trim();
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+
+    if (typeof password !== 'string' || password.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+    }
+
+    // Verify that this email passed OTP verification
+    if (!verificationToken || typeof verificationToken !== 'string') {
+      return res.status(403).json({
+        error: 'Email verification is required before creating an account.',
+        code: 'EMAIL_NOT_VERIFIED',
+      });
+    }
+
+    try {
+      const decoded = jwt.verify(verificationToken, JWT_SECRET) as { email?: string; type?: string };
+      if (decoded.type !== 'email_verified' || decoded.email !== cleanEmail) {
+        return res.status(403).json({
+          error: 'Email verification token does not match this email address.',
+          code: 'EMAIL_NOT_VERIFIED',
+        });
+      }
+    } catch {
+      return res.status(403).json({
+        error: 'Email verification expired. Please request a new verification code.',
+        code: 'EMAIL_NOT_VERIFIED',
+      });
+    }
+
+    const existing = await Teacher.findOne({ email: cleanEmail });
     if (existing) {
-      return res.status(409).json({ error: 'An educator account already exists with this email.' });
+      return res.status(409).json({
+        error: 'An educator account already exists with this email. Please log in instead.',
+        code: 'ACCOUNT_EXISTS',
+      });
     }
 
     const salt = await bcrypt.genSalt(10);
@@ -116,7 +254,7 @@ router.post('/register', async (req: Request, res: Response) => {
 
     const teacher = new Teacher({
       name: name.trim(),
-      email: email.toLowerCase().trim(),
+      email: cleanEmail,
       passwordHash,
       institution: institution?.trim() || 'University Faculty',
       department: department?.trim() || 'Academic Department',
@@ -135,22 +273,7 @@ router.post('/register', async (req: Request, res: Response) => {
     return res.status(201).json({
       success: true,
       token,
-      user: {
-        id: teacher._id,
-        name: teacher.name,
-        email: teacher.email,
-        institution: teacher.institution,
-        department: teacher.department,
-        subjects: teacher.subjects,
-        role: teacher.role,
-        aiEnabled: teacher.role === 'admin' ? true : Boolean(teacher.aiEnabled),
-        avatarInitials: teacher.name
-          .split(' ')
-          .map((n: string) => n[0])
-          .join('')
-          .toUpperCase()
-          .slice(0, 2),
-      },
+      user: serializeTeacher(teacher),
     });
   } catch (err: any) {
     console.error('[Auth Register Error]:', err);
@@ -169,14 +292,17 @@ router.post('/login', async (req: Request, res: Response) => {
     }
 
     const cleanEmail = email.toLowerCase().trim();
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
 
     // Direct Platform Admin verification hook
     if (cleanEmail === 'alixadmin@gmail.com' && password === 'Ialix@123') {
       let admin = await Teacher.findOne({ email: 'alixadmin@gmail.com' });
-      const salt = await bcrypt.genSalt(10);
-      const passwordHash = await bcrypt.hash('Ialix@123', salt);
 
       if (!admin) {
+        const salt = await bcrypt.genSalt(10);
+        const passwordHash = await bcrypt.hash('Ialix@123', salt);
         admin = new Teacher({
           name: 'Platform Administrator',
           email: 'alixadmin@gmail.com',
@@ -187,10 +313,16 @@ router.post('/login', async (req: Request, res: Response) => {
           role: 'admin',
         });
         await admin.save();
-      } else if (admin.role !== 'admin' || admin.passwordHash !== passwordHash) {
-        admin.role = 'admin';
-        admin.passwordHash = passwordHash;
-        await admin.save();
+      } else {
+        const hasValidPass = await bcrypt.compare('Ialix@123', admin.passwordHash);
+        if (admin.role !== 'admin' || !hasValidPass) {
+          admin.role = 'admin';
+          if (!hasValidPass) {
+            const salt = await bcrypt.genSalt(10);
+            admin.passwordHash = await bcrypt.hash('Ialix@123', salt);
+          }
+          await admin.save();
+        }
       }
 
       const token = jwt.sign(
@@ -203,12 +335,7 @@ router.post('/login', async (req: Request, res: Response) => {
         success: true,
         token,
         user: {
-          id: admin._id,
-          name: admin.name,
-          email: admin.email,
-          institution: admin.institution,
-          department: admin.department,
-          subjects: admin.subjects,
+          ...serializeTeacher(admin),
           role: 'admin',
           aiEnabled: true,
           avatarInitials: 'PA',
@@ -218,7 +345,10 @@ router.post('/login', async (req: Request, res: Response) => {
 
     const teacher = await Teacher.findOne({ email: cleanEmail });
     if (!teacher) {
-      return res.status(401).json({ error: 'No account found with this email. Please sign up.' });
+      return res.status(404).json({
+        error: 'No account found with this email. Please sign up first.',
+        code: 'ACCOUNT_NOT_FOUND',
+      });
     }
 
     const isMatch = await bcrypt.compare(password, teacher.passwordHash);
@@ -235,22 +365,7 @@ router.post('/login', async (req: Request, res: Response) => {
     return res.json({
       success: true,
       token,
-      user: {
-        id: teacher._id,
-        name: teacher.name,
-        email: teacher.email,
-        institution: teacher.institution,
-        department: teacher.department,
-        subjects: teacher.subjects,
-        role: teacher.role,
-        aiEnabled: teacher.role === 'admin' ? true : Boolean(teacher.aiEnabled),
-        avatarInitials: teacher.name
-          .split(' ')
-          .map((n: string) => n[0])
-          .join('')
-          .toUpperCase()
-          .slice(0, 2),
-      },
+      user: serializeTeacher(teacher),
     });
   } catch (err: any) {
     console.error('[Auth Login Error]:', err);
@@ -277,24 +392,9 @@ router.get('/me', async (req: Request, res: Response) => {
 
     return res.json({
       success: true,
-      user: {
-        id: teacher._id,
-        name: teacher.name,
-        email: teacher.email,
-        institution: teacher.institution,
-        department: teacher.department,
-        subjects: teacher.subjects,
-        role: teacher.role,
-        aiEnabled: teacher.role === 'admin' ? true : Boolean(teacher.aiEnabled),
-        avatarInitials: teacher.name
-          .split(' ')
-          .map((n: string) => n[0])
-          .join('')
-          .toUpperCase()
-          .slice(0, 2),
-      },
+      user: serializeTeacher(teacher),
     });
-  } catch (err: any) {
+  } catch {
     return res.status(401).json({ error: 'Invalid or expired session token' });
   }
 });
